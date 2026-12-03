@@ -206,7 +206,7 @@ gRPC **无**该包络，直接返回 protobuf；错误用 gRPC status。
 SourcererCC 风格前缀长度（对 bag 规模 `|b|`、阈值 θ）：
 
 ```math
-\operatorname{prefix}(|b|, \theta) = |b| - \lceil \theta \cdot |b| \rceil + 1
+\mathrm{prefix}(|b|, \theta) = |b| - \lceil \theta \cdot |b| \rceil + 1
 ```
 
 Size filter（两侧指纹长度 `|A|`、`|B|`）：
@@ -218,7 +218,7 @@ Size filter（两侧指纹长度 `|A|`、`|B|`）：
 相似度（Dice；`covA` / `covB` 为 GST 覆盖的 token 数）：
 
 ```math
-\operatorname{sim}(A, B) = \frac{\mathrm{cov}A + \mathrm{cov}B}{|A| + |B|}
+\mathrm{sim}(A, B) = \frac{\mathrm{cov}A + \mathrm{cov}B}{|A| + |B|}
 ```
 
 | 类型 | 说明 | 本引擎 |
