@@ -8,7 +8,7 @@ coverage.out
 coverage.html
 .idea/
 .vscode/
-.cursor/
+.cursor
 *.log
 *.ws
 .DS_Store
