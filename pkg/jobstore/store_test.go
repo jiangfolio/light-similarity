@@ -12,6 +12,7 @@ import (
 	"github.com/jiangbyte/light-similarity/pkg/callback"
 	"github.com/jiangbyte/light-similarity/pkg/compare"
 	"github.com/jiangbyte/light-similarity/pkg/lang"
+	"github.com/jiangbyte/light-similarity/pkg/resultfile"
 )
 
 func TestJobCallbackOnDone(t *testing.T) {
@@ -27,7 +28,8 @@ func TestJobCallbackOnDone(t *testing.T) {
 		URL: srv.URL, SignSecret: "s", AllowPrivateIP: true, Timeout: time.Second,
 	}}, 2)
 	eng := compare.NewEngine(lang.Default())
-	store := New(eng, time.Hour, 8, hooks)
+	results := resultfile.NewRegistry(t.TempDir(), time.Hour)
+	store := New(eng, results, time.Hour, 8, hooks)
 
 	a := []byte("package main\nfunc A() int { s:=0; for i:=1;i<=3;i++{s+=i}; return s }\n")
 	b := []byte("package main\nfunc B() int { t:=0; for j:=1;j<=3;j++{t+=j}; return t }\n")

@@ -1,4 +1,6 @@
 /bin/
+/outputs/
+/similarity-out/
 *.exe
 *.out
 *.test

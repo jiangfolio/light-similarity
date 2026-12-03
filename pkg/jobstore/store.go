@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jiangbyte/light-similarity/pkg/callback"
 	"github.com/jiangbyte/light-similarity/pkg/compare"
+	"github.com/jiangbyte/light-similarity/pkg/resultfile"
 )
 
 const (
@@ -28,7 +29,7 @@ const (
 // ErrTooManyJobs 超过 MaxInFlightJobs。
 var ErrTooManyJobs = errors.New("too many in-flight jobs")
 
-// Job 异步比对任务快照。
+// Job 异步比对任务快照（完成态仅保留落盘摘要，不含 pairs 明细）。
 type Job struct {
 	ID              string
 	Status          string
@@ -37,7 +38,7 @@ type Job struct {
 	SubmissionDone  int
 	PairTotal       int
 	PairDone        int
-	Result          compare.EngineResult
+	Summary         resultfile.Summary
 	Error           string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
@@ -46,6 +47,7 @@ type Job struct {
 // Store 内存任务存储 + 后台执行 + TTL GC + 终态回调。
 type Store struct {
 	eng         *compare.Engine
+	results     *resultfile.Registry
 	ttl         time.Duration
 	maxInFlight int
 	hooks       *callback.Dispatcher
@@ -54,13 +56,14 @@ type Store struct {
 	jobs        map[string]*Job
 }
 
-// New 创建任务存储；maxInFlight<=0 表示不限制；hooks 可为 nil。
-func New(eng *compare.Engine, ttl time.Duration, maxInFlight int, hooks *callback.Dispatcher) *Store {
+// New 创建任务存储；results 用于落盘；maxInFlight<=0 表示不限制；hooks 可为 nil。
+func New(eng *compare.Engine, results *resultfile.Registry, ttl time.Duration, maxInFlight int, hooks *callback.Dispatcher) *Store {
 	if ttl <= 0 {
 		ttl = 24 * time.Hour
 	}
 	s := &Store{
 		eng:         eng,
+		results:     results,
 		ttl:         ttl,
 		maxInFlight: maxInFlight,
 		hooks:       hooks,
@@ -103,13 +106,12 @@ func (s *Store) run(id string, inputs []compare.SubmissionInput, opt compare.Eng
 		}
 		s.mu.Unlock()
 	}()
-	// 在独立函数中 recover，避免 panic 后继续写 done 覆盖 failed
 	if s.execute(id, inputs, opt) {
 		s.fireCallbacks(id)
 	}
 }
 
-// execute 跑引擎；成功返回 true；panic 时写 failed、回调并返回 false。
+// execute 跑引擎并落盘；成功返回 true；panic 时写 failed、回调并返回 false。
 func (s *Store) execute(id string, inputs []compare.SubmissionInput, opt compare.EngineOptions) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -140,11 +142,22 @@ func (s *Store) execute(id string, inputs []compare.SubmissionInput, opt compare
 	}
 
 	res := s.eng.Run(context.Background(), inputs, opt)
+	sum, err := s.results.Persist(id, res, opt)
+	if err != nil {
+		s.update(id, func(j *Job) {
+			j.Status = StatusFailed
+			j.Phase = PhaseDone
+			j.Error = fmt.Sprintf("persist result: %v", err)
+			j.SubmissionDone = j.SubmissionTotal
+		})
+		return true
+	}
 	s.update(id, func(j *Job) {
 		j.Status = StatusDone
 		j.Phase = PhaseDone
-		j.Result = res
+		j.Summary = sum
 		j.SubmissionDone = j.SubmissionTotal
+		j.PairDone = sum.PairCount
 	})
 	return true
 }
@@ -171,10 +184,13 @@ func (s *Store) fireCallbacks(id string) {
 			PairTotal:       cp.PairTotal,
 			PairDone:        cp.PairDone,
 			Error:           cp.Error,
-		}
-		if cp.Status == StatusDone {
-			payload.Pairs = cp.Result.Pairs
-			payload.ParseErrors = cp.Result.ParseErrors
+			PairCount:       cp.Summary.PairCount,
+			ParseErrorCount: cp.Summary.ParseErrorCount,
+			MaxSimilarity:   cp.Summary.MaxSimilarity,
+			OutputDir:       cp.Summary.OutputDir,
+			PairsFile:       cp.Summary.PairsFile,
+			ManifestFile:    cp.Summary.ManifestFile,
+			ParseErrorsFile: cp.Summary.ParseErrorsFile,
 		}
 		results := s.hooks.NotifyAll(context.Background(), payload)
 		for _, r := range results {
@@ -202,8 +218,6 @@ func (s *Store) snapshot(id string) *Job {
 		return nil
 	}
 	cp := *j
-	cp.Result.Pairs = append([]compare.PairResult(nil), j.Result.Pairs...)
-	cp.Result.ParseErrors = append([]compare.ParseFailure(nil), j.Result.ParseErrors...)
 	return &cp
 }
 

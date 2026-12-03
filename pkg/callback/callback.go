@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/jiangbyte/light-similarity/pkg/auth"
-	"github.com/jiangbyte/light-similarity/pkg/compare"
 )
 
 const defaultMaxInFlight = 64
@@ -95,18 +94,23 @@ func (d *Dispatcher) Enabled() bool {
 	return d != nil && len(d.targets) > 0
 }
 
-// Payload 与 GetJob 对齐的推送体。
+// Payload 与 GetJob 对齐的推送体（仅摘要 + 落盘路径，无 pairs 明细）。
 type Payload struct {
-	JobID           string                 `json:"job_id"`
-	Status          string                 `json:"status"`
-	Phase           string                 `json:"phase,omitempty"`
-	SubmissionTotal int                    `json:"submission_total,omitempty"`
-	SubmissionDone  int                    `json:"submission_done,omitempty"`
-	PairTotal       int                    `json:"pair_total,omitempty"`
-	PairDone        int                    `json:"pair_done,omitempty"`
-	Error           string                 `json:"error,omitempty"`
-	Pairs           []compare.PairResult   `json:"pairs,omitempty"`
-	ParseErrors     []compare.ParseFailure `json:"parse_errors,omitempty"`
+	JobID           string  `json:"job_id"`
+	Status          string  `json:"status"`
+	Phase           string  `json:"phase,omitempty"`
+	SubmissionTotal int     `json:"submission_total,omitempty"`
+	SubmissionDone  int     `json:"submission_done,omitempty"`
+	PairTotal       int     `json:"pair_total,omitempty"`
+	PairDone        int     `json:"pair_done,omitempty"`
+	Error           string  `json:"error,omitempty"`
+	PairCount       int     `json:"pair_count,omitempty"`
+	ParseErrorCount int     `json:"parse_error_count,omitempty"`
+	MaxSimilarity   float64 `json:"max_similarity,omitempty"`
+	OutputDir       string  `json:"output_dir,omitempty"`
+	PairsFile       string  `json:"pairs_file,omitempty"`
+	ManifestFile    string  `json:"manifest_file,omitempty"`
+	ParseErrorsFile string  `json:"parse_errors_file,omitempty"`
 }
 
 // NotifyResult 单个目标投递结果。

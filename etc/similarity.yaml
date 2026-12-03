@@ -23,21 +23,14 @@ Prometheus:
   Port: 9093
   Path: /metrics
 
+# 引擎参数（min_match/threshold/...）默认值在代码，由请求覆盖；此处仅服务端配额。
 Compare:
-  MinMatch: 12
-  Threshold: 0.3
-  TopK: 100
-  MaxConcurrent: 8
-  TokenizeWorkers: 0
-  EnableLSH: true
-  NGramSize: 5
   MaxSourceBytes: 1048576
   MaxArchiveBytes: 67108864
   MaxSubmissions: 5000
   MaxFilesPerSubmission: 64
-  MaxCandidatePairs: 50000
-  OmitMatches: true
   SubmissionRoot: ""
+  OutputRoot: "outputs"  # 结果 manifest/pairs.jsonl 落盘根；容器 WORKDIR 下相对路径
   MaxInFlightJobs: 32
   TaskTTLSeconds: 86400
 

@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jiangbyte/light-similarity/pkg/compare"
 	"github.com/jiangbyte/light-similarity/pkg/ingest"
 	"github.com/jiangbyte/light-similarity/pkg/lang"
+	"github.com/jiangbyte/light-similarity/pkg/resultfile"
 )
 
 func main() {
@@ -45,6 +47,9 @@ Options (compare / batch):
   --workers --tokenize-workers --ngram-size
   --enable-lsh --omit-matches
   --max-candidate-pairs --max-matches
+  --output-dir   结果落盘根（默认 similarity-out）
+
+Stdout 仅打印摘要 JSON；明细在 output-dir/<run_id>/pairs.jsonl
 
 `)
 }
@@ -53,7 +58,7 @@ func cmdCompare(args []string) {
 	fs := flag.NewFlagSet("compare", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	p := registerCompareFlags(fs)
-	// compare 默认：保留 matches、关 LSH、较小 top-k
+	outDir := fs.String("output-dir", "similarity-out", "result output root")
 	*p.topK = 10
 	*p.enableLSH = false
 	*p.omitMatches = false
@@ -72,13 +77,12 @@ func cmdCompare(args []string) {
 	must(err)
 
 	eng := compare.NewEngine(lang.Default())
+	opt := p.toEngineOpt(false)
 	res := eng.Run(context.Background(), []compare.SubmissionInput{
 		{ID: filepath.Base(files[0]), Files: []compare.FileInput{{Path: files[0], Content: a}}},
 		{ID: filepath.Base(files[1]), Files: []compare.FileInput{{Path: files[1], Content: b}}},
-	}, p.toEngineOpt(false))
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	must(enc.Encode(res))
+	}, opt)
+	printSummary(*outDir, res, opt)
 }
 
 func cmdBatch(args []string) {
@@ -86,8 +90,8 @@ func cmdBatch(args []string) {
 	fs.SetOutput(os.Stderr)
 	dir := fs.String("dir", "", "directory of submissions")
 	archive := fs.String("archive", "", "zip / tar.gz archive")
+	outDir := fs.String("output-dir", "similarity-out", "result output root")
 	p := registerCompareFlags(fs)
-	// batch 默认：omit matches、开 LSH
 	*p.enableLSH = true
 	*p.omitMatches = true
 	flagArgs, _ := splitArgs(args)
@@ -103,7 +107,7 @@ func cmdBatch(args []string) {
 		os.Exit(2)
 	}
 
-	opt := ingest.Options{Language: *p.lang}
+	optIn := ingest.Options{Language: *p.lang}
 	var inputs []compare.SubmissionInput
 	var err error
 	if *archive != "" {
@@ -111,17 +115,26 @@ func cmdBatch(args []string) {
 		must(rerr)
 		format, ferr := ingest.DetectFormat(*archive)
 		must(ferr)
-		inputs, err = ingest.LoadArchiveBytes(data, format, opt)
+		inputs, err = ingest.LoadArchiveBytes(data, format, optIn)
 	} else {
-		inputs, err = ingest.LoadDir(*dir, opt)
+		inputs, err = ingest.LoadDir(*dir, optIn)
 	}
 	must(err)
 
 	eng := compare.NewEngine(lang.Default())
-	res := eng.Run(context.Background(), inputs, p.toEngineOpt(true))
+	opt := p.toEngineOpt(true)
+	res := eng.Run(context.Background(), inputs, opt)
+	printSummary(*outDir, res, opt)
+}
+
+func printSummary(outRoot string, res compare.EngineResult, opt compare.EngineOptions) {
+	store := resultfile.New(outRoot)
+	runID := uuid.NewString()
+	sum, err := store.Write(runID, res, opt)
+	must(err)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
-	must(enc.Encode(res))
+	must(enc.Encode(sum))
 }
 
 type cliParams struct {
@@ -141,16 +154,16 @@ type cliParams struct {
 func registerCompareFlags(fs *flag.FlagSet) *cliParams {
 	return &cliParams{
 		lang:              fs.String("lang", "", "language"),
-		minMatch:          fs.Int("min-match", 12, "minimum match length M"),
-		threshold:         fs.Float64("threshold", 0.3, "similarity threshold"),
-		topK:              fs.Int("top-k", 100, "top K pairs"),
-		workers:           fs.Int("workers", 8, "GST worker concurrency"),
+		minMatch:          fs.Int("min-match", compare.DefaultMinMatch, "minimum match length M"),
+		threshold:         fs.Float64("threshold", compare.DefaultThreshold, "similarity threshold"),
+		topK:              fs.Int("top-k", compare.DefaultTopK, "top K pairs"),
+		workers:           fs.Int("workers", compare.DefaultMaxConcurrent, "GST worker concurrency"),
 		tokenizeWorkers:   fs.Int("tokenize-workers", 0, "tokenize workers (0=reuse workers)"),
-		ngramSize:         fs.Int("ngram-size", 5, "n-gram size"),
-		maxCandidatePairs: fs.Int("max-candidate-pairs", 50000, "max candidate pairs before GST"),
+		ngramSize:         fs.Int("ngram-size", compare.DefaultNGramSize, "n-gram size"),
+		maxCandidatePairs: fs.Int("max-candidate-pairs", compare.DefaultMaxCandidatePairs, "max candidate pairs before GST"),
 		maxMatches:        fs.Int("max-matches", 0, "max match tiles (0=unlimited)"),
 		enableLSH:         fs.Bool("enable-lsh", true, "enable MinHash LSH"),
-		omitMatches:       fs.Bool("omit-matches", true, "omit match tiles in output"),
+		omitMatches:       fs.Bool("omit-matches", compare.DefaultOmitMatchesBatch, "omit match tiles in output"),
 	}
 }
 

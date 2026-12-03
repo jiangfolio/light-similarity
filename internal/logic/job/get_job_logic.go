@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/jiangbyte/light-similarity/common/errorx"
-	"github.com/jiangbyte/light-similarity/internal/logic"
 	"github.com/jiangbyte/light-similarity/internal/svc"
 	"github.com/jiangbyte/light-similarity/internal/types"
 	"github.com/jiangbyte/light-similarity/pkg/jobstore"
@@ -19,7 +18,7 @@ func NewGetJobLogic(ctx context.Context, svcCtx *svc.ServiceContext) *GetJobLogi
 	return &GetJobLogic{ctx: ctx, svcCtx: svcCtx}
 }
 
-// GetJob 查询异步任务（含进度字段）。
+// GetJob 查询异步任务（完成态仅摘要 + pairs_file）。
 func (l *GetJobLogic) GetJob(req *types.JobGetReq) (*types.JobGetResp, error) {
 	if req == nil || req.Id == "" {
 		return nil, errorx.New(400, "缺少任务 id")
@@ -41,9 +40,13 @@ func (l *GetJobLogic) GetJob(req *types.JobGetReq) (*types.JobGetResp, error) {
 		UpdatedAt:       j.UpdatedAt.Unix(),
 	}
 	if j.Status == jobstore.StatusDone {
-		cr := logic.ToCompareResp(j.Result)
-		resp.Pairs = cr.Pairs
-		resp.ParseErrors = cr.ParseErrors
+		resp.PairCount = j.Summary.PairCount
+		resp.ParseErrorCount = j.Summary.ParseErrorCount
+		resp.MaxSimilarity = j.Summary.MaxSimilarity
+		resp.OutputDir = j.Summary.OutputDir
+		resp.PairsFile = j.Summary.PairsFile
+		resp.ManifestFile = j.Summary.ManifestFile
+		resp.ParseErrorsFile = j.Summary.ParseErrorsFile
 	}
 	return resp, nil
 }

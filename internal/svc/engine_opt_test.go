@@ -5,28 +5,23 @@ import (
 
 	"github.com/jiangbyte/light-similarity/internal/config"
 	"github.com/jiangbyte/light-similarity/internal/types"
+	"github.com/jiangbyte/light-similarity/pkg/compare"
 )
 
 func TestBuildEngineOptOverrides(t *testing.T) {
 	s := &ServiceContext{Config: config.Config{}}
-	s.Config.Compare.MinMatch = 12
-	s.Config.Compare.Threshold = 0.3
-	s.Config.Compare.TopK = 100
-	s.Config.Compare.MaxConcurrent = 8
-	s.Config.Compare.TokenizeWorkers = 0
-	s.Config.Compare.EnableLSH = true
-	s.Config.Compare.NGramSize = 5
-	s.Config.Compare.OmitMatches = true
-	s.Config.Compare.MaxCandidatePairs = 50000
 	s.Config.Compare.MaxSourceBytes = 1024
 
-	// 1. 同步默认：OmitMatches=false，其余走 yaml
+	// 1. 同步默认：OmitMatches=false，其余走代码默认
 	opt := s.BuildEngineOpt(false, types.CompareParams{})
-	if opt.OmitMatches || !opt.EnableLSH || opt.MinMatch != 12 || opt.MaxConcurrent != 8 {
+	if opt.OmitMatches || !opt.EnableLSH || opt.MinMatch != compare.DefaultMinMatch || opt.MaxConcurrent != compare.DefaultMaxConcurrent {
 		t.Fatalf("sync defaults: %+v", opt)
 	}
+	if opt.MaxSourceBytes != 1024 {
+		t.Fatalf("MaxSourceBytes from config: %+v", opt)
+	}
 
-	// 2. 批量默认：OmitMatches 走 yaml true
+	// 2. 批量默认：OmitMatches 走代码 true
 	opt = s.BuildEngineOpt(true, types.CompareParams{})
 	if !opt.OmitMatches {
 		t.Fatal("batch should omit matches by default")

@@ -37,30 +37,16 @@ type CompareReq {
 	OmitMatches       *bool          `json:"omit_matches,optional"`
 }
 
-type MatchSpan {
-	AStart int `json:"a_start"`
-	AEnd   int `json:"a_end"`
-	BStart int `json:"b_start"`
-	BEnd   int `json:"b_end"`
-	Length int `json:"length"`
-}
-
-type PairOut {
-	A          string      `json:"a"`
-	B          string      `json:"b"`
-	Similarity float64     `json:"similarity"`
-	Matches    []MatchSpan `json:"matches,optional"`
-}
-
-type ParseErrorOut {
-	Submission string `json:"submission"`
-	File       string `json:"file"`
-	Error      string `json:"error"`
-}
-
 type CompareResp {
-	Pairs       []PairOut       `json:"pairs"`
-	ParseErrors []ParseErrorOut `json:"parse_errors,optional"`
+	RunId           string  `json:"run_id"`
+	Status          string  `json:"status"`
+	PairCount       int     `json:"pair_count"`
+	ParseErrorCount int     `json:"parse_error_count"`
+	MaxSimilarity   float64 `json:"max_similarity"`
+	OutputDir       string  `json:"output_dir"`
+	PairsFile       string  `json:"pairs_file"`
+	ManifestFile    string  `json:"manifest_file"`
+	ParseErrorsFile string  `json:"parse_errors_file,optional"`
 }
 
 type JobSubmitReq {
@@ -85,18 +71,28 @@ type JobSubmitResp {
 }
 
 type JobGetResp {
-	Id              string          `json:"id"`
-	Status          string          `json:"status"`
-	Phase           string          `json:"phase,optional"`
-	SubmissionTotal int             `json:"submission_total,optional"`
-	SubmissionDone  int             `json:"submission_done,optional"`
-	PairTotal       int             `json:"pair_total,optional"`
-	PairDone        int             `json:"pair_done,optional"`
-	Pairs           []PairOut       `json:"pairs,optional"`
-	ParseErrors     []ParseErrorOut `json:"parse_errors,optional"`
-	Error           string          `json:"error,optional"`
-	CreatedAt       int64           `json:"created_at"`
-	UpdatedAt       int64           `json:"updated_at"`
+	Id              string  `json:"id"`
+	Status          string  `json:"status"`
+	Phase           string  `json:"phase,optional"`
+	SubmissionTotal int     `json:"submission_total,optional"`
+	SubmissionDone  int     `json:"submission_done,optional"`
+	PairTotal       int     `json:"pair_total,optional"`
+	PairDone        int     `json:"pair_done,optional"`
+	PairCount       int     `json:"pair_count,optional"`
+	ParseErrorCount int     `json:"parse_error_count,optional"`
+	MaxSimilarity   float64 `json:"max_similarity,optional"`
+	OutputDir       string  `json:"output_dir,optional"`
+	PairsFile       string  `json:"pairs_file,optional"`
+	ManifestFile    string  `json:"manifest_file,optional"`
+	ParseErrorsFile string  `json:"parse_errors_file,optional"`
+	Error           string  `json:"error,optional"`
+	CreatedAt       int64   `json:"created_at"`
+	UpdatedAt       int64   `json:"updated_at"`
+}
+
+type ResultGetReq {
+	RunId string `path:"run_id"`
+	File  string `form:"file,optional"`
 }
 
 @server (
@@ -117,4 +113,7 @@ service similarity {
 
 	@handler GetJob
 	get /jobs/:id returns (JobGetResp)
+
+	@handler GetResult
+	get /results/:run_id (ResultGetReq)
 }

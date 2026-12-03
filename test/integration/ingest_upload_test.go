@@ -69,15 +69,10 @@ func TestUploadJobMultipart(t *testing.T) {
 	c.Host = "127.0.0.1"
 	c.Port = 0
 	c.MaxBytes = 8 << 20
-	c.Compare.MinMatch = 6
-	c.Compare.Threshold = 0.2
-	c.Compare.TopK = 10
-	c.Compare.MaxConcurrent = 4
-	c.Compare.EnableLSH = true
-	c.Compare.OmitMatches = true
 	c.Compare.MaxArchiveBytes = 8 << 20
 	c.Compare.MaxInFlightJobs = 8
 	c.Compare.TaskTTLSeconds = 3600
+	c.Compare.OutputRoot = t.TempDir()
 	c.Auth.Enabled = false
 
 	ctx := svc.NewServiceContext(c)
@@ -134,8 +129,8 @@ func TestUploadJobMultipart(t *testing.T) {
 			t.Fatal("job missing")
 		}
 		if j.Status == "done" {
-			if len(j.Result.Pairs) == 0 {
-				t.Fatal("expected pairs after upload job")
+			if j.Summary.PairCount == 0 || j.Summary.PairsFile == "" {
+				t.Fatalf("expected pairs_file summary after upload job: %+v", j.Summary)
 			}
 			if j.Phase != "done" {
 				t.Fatalf("phase=%s", j.Phase)

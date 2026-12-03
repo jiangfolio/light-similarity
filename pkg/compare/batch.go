@@ -10,18 +10,22 @@ import (
 	"github.com/jiangbyte/light-similarity/pkg/tokenize"
 )
 
-// Submission 一份提交。
+// Submission 一份提交（含合并 token 与文件区间）。
 type Submission struct {
 	ID     string
 	Tokens []tokenize.Token
+	Spans  []FileSpan
+	Files  []FileMeta
 }
 
-// PairResult 一对提交的比对结果。
+// PairResult 一对提交的比对结果（双方文件地址必填）。
 type PairResult struct {
-	A          string  `json:"a"`
-	B          string  `json:"b"`
-	Similarity float64 `json:"similarity"`
-	Matches    []Match `json:"matches,omitempty"`
+	A          string   `json:"a"`
+	B          string   `json:"b"`
+	AFiles     []string `json:"a_files"`
+	BFiles     []string `json:"b_files"`
+	Similarity float64  `json:"similarity"`
+	Matches    []Match  `json:"matches,omitempty"`
 }
 
 // BatchOptions 批量编排参数。
@@ -40,25 +44,8 @@ type BatchOptions struct {
 
 // BatchCompare 大批量：部分倒排（+可选 LSH 补强）→ 预筛 → 并行 GST。
 func BatchCompare(ctx context.Context, subs []Submission, opt BatchOptions) []PairResult {
-	// 1. 默认参数
-	if opt.MinMatch <= 0 {
-		opt.MinMatch = 12
-	}
-	if opt.TopK <= 0 {
-		opt.TopK = 100
-	}
-	if opt.MaxConcurrent <= 0 {
-		opt.MaxConcurrent = 8
-	}
-	if opt.NGramSize <= 0 {
-		opt.NGramSize = 5
-	}
-	if opt.Threshold <= 0 {
-		opt.Threshold = 0.3
-	}
-	if opt.MaxCandidatePairs <= 0 {
-		opt.MaxCandidatePairs = 50000
-	}
+	// 1. 补齐未传参数后校验规模
+	opt = applyBatchDefaults(opt)
 	if len(subs) < 2 {
 		return nil
 	}
@@ -216,9 +203,14 @@ func BatchCompare(ctx context.Context, subs []Submission, opt BatchOptions) []Pa
 					reportPair()
 					continue
 				}
+				// 映射为文件内下标 + 源码行列，并附带双方文件列表
 				outCh <- out{ok: true, pr: PairResult{
 					A: subs[i].ID, B: subs[j].ID,
-					Similarity: r.Similarity, Matches: r.Matches,
+					AFiles: FilePaths(subs[i].Files), BFiles: FilePaths(subs[j].Files),
+					Similarity: r.Similarity,
+					Matches: RemapMatches(r.Matches,
+						subs[i].Tokens, subs[j].Tokens,
+						subs[i].Spans, subs[j].Spans),
 				}}
 				reportPair()
 			}

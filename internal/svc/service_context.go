@@ -1,6 +1,8 @@
 package svc
 
 import (
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jiangbyte/light-similarity/internal/config"
@@ -12,6 +14,7 @@ import (
 	"github.com/jiangbyte/light-similarity/pkg/ingest"
 	"github.com/jiangbyte/light-similarity/pkg/jobstore"
 	"github.com/jiangbyte/light-similarity/pkg/lang"
+	"github.com/jiangbyte/light-similarity/pkg/resultfile"
 	"github.com/zeromicro/go-zero/rest"
 )
 
@@ -19,6 +22,7 @@ import (
 type ServiceContext struct {
 	Config         config.Config
 	Engine         *compare.Engine
+	Results        *resultfile.Registry
 	Jobs           *jobstore.Store
 	Callbacks      *callback.Dispatcher
 	Verifier       *auth.Verifier
@@ -54,37 +58,42 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	}
 	hooks := callback.NewDispatcher(cbCfgs, 0)
 
+	outRoot := strings.TrimSpace(c.Compare.OutputRoot)
+	if outRoot == "" {
+		outRoot = "outputs"
+	}
+	if !filepath.IsAbs(outRoot) {
+		if abs, err := filepath.Abs(outRoot); err == nil {
+			outRoot = abs
+		}
+	}
+	results := resultfile.NewRegistry(outRoot, ttl)
+
 	return &ServiceContext{
 		Config:         c,
 		Engine:         eng,
-		Jobs:           jobstore.New(eng, ttl, c.Compare.MaxInFlightJobs, hooks),
+		Results:        results,
+		Jobs:           jobstore.New(eng, results, ttl, c.Compare.MaxInFlightJobs, hooks),
 		Callbacks:      hooks,
 		Verifier:       verifier,
 		AuthMiddleware: authMw.Handle,
 	}
 }
 
-// BuildEngineOpt 合并 yaml 默认与逐任务覆盖；batch=true 时 OmitMatches 默认走配置。
+// BuildEngineOpt 以代码默认为底，再用请求参数覆盖；batch 时 OmitMatches 默认 true。
 func (s *ServiceContext) BuildEngineOpt(batch bool, p types.CompareParams) compare.EngineOptions {
-	opt := compare.EngineOptions{
-		Language:          p.Language,
-		MinMatch:          s.Config.Compare.MinMatch,
-		Threshold:         s.Config.Compare.Threshold,
-		TopK:              s.Config.Compare.TopK,
-		MaxConcurrent:     s.Config.Compare.MaxConcurrent,
-		TokenizeWorkers:   s.Config.Compare.TokenizeWorkers,
-		NGramSize:         s.Config.Compare.NGramSize,
-		EnableLSH:         s.Config.Compare.EnableLSH,
-		MaxSourceBytes:    s.Config.Compare.MaxSourceBytes,
-		MaxCandidatePairs: s.Config.Compare.MaxCandidatePairs,
+	// 1. 代码默认 + 服务端单文件字节上限
+	opt := compare.DefaultEngineOptions()
+	opt.Language = p.Language
+	if s.Config.Compare.MaxSourceBytes > 0 {
+		opt.MaxSourceBytes = s.Config.Compare.MaxSourceBytes
 	}
+	// 2. 同步保留匹配块；批量默认省略
 	if batch {
-		opt.OmitMatches = s.Config.Compare.OmitMatches
-	} else {
-		opt.OmitMatches = false
+		opt.OmitMatches = compare.DefaultOmitMatchesBatch
 	}
 
-	// 1. 数值类：>0 覆盖
+	// 3. 数值类：>0 覆盖
 	if p.MinMatch > 0 {
 		opt.MinMatch = p.MinMatch
 	}
@@ -109,7 +118,7 @@ func (s *ServiceContext) BuildEngineOpt(batch bool, p types.CompareParams) compa
 	if p.MaxMatches > 0 {
 		opt.MaxMatches = p.MaxMatches
 	}
-	// 2. 布尔类：指针非 nil 才覆盖
+	// 4. 布尔类：指针非 nil 才覆盖
 	if p.EnableLSH != nil {
 		opt.EnableLSH = *p.EnableLSH
 	}

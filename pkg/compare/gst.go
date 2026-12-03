@@ -8,13 +8,23 @@ import (
 
 const krBase uint64 = 257
 
-// Match 一段匹配 tile。
+// Match 一段匹配 tile；落盘前须填 a_file/b_file、文件内 token 下标与源码起止行/列。
 type Match struct {
-	AStart int `json:"a_start"`
-	AEnd   int `json:"a_end"`
-	BStart int `json:"b_start"`
-	BEnd   int `json:"b_end"`
-	Length int `json:"length"`
+	AFile      string `json:"a_file,omitempty"`
+	BFile      string `json:"b_file,omitempty"`
+	AStart     int    `json:"a_start"`
+	AEnd       int    `json:"a_end"`
+	BStart     int    `json:"b_start"`
+	BEnd       int    `json:"b_end"`
+	Length     int    `json:"length"`
+	AStartLine int    `json:"a_start_line,omitempty"`
+	AEndLine   int    `json:"a_end_line,omitempty"`
+	AStartCol  int    `json:"a_start_col,omitempty"`
+	AEndCol    int    `json:"a_end_col,omitempty"`
+	BStartLine int    `json:"b_start_line,omitempty"`
+	BEndLine   int    `json:"b_end_line,omitempty"`
+	BStartCol  int    `json:"b_start_col,omitempty"`
+	BEndCol    int    `json:"b_end_col,omitempty"`
 }
 
 // Result 两两比对结果。

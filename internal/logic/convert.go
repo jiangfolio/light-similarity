@@ -3,6 +3,7 @@ package logic
 import (
 	"github.com/jiangbyte/light-similarity/internal/types"
 	"github.com/jiangbyte/light-similarity/pkg/compare"
+	"github.com/jiangbyte/light-similarity/pkg/resultfile"
 )
 
 // ToSubmissionInputs 将 API 提交转为引擎输入。
@@ -18,35 +19,17 @@ func ToSubmissionInputs(subs []types.SubmissionIn) []compare.SubmissionInput {
 	return out
 }
 
-// ToCompareResp 引擎结果 → API 响应。
-func ToCompareResp(r compare.EngineResult) *types.CompareResp {
-	pairs := make([]types.PairOut, 0, len(r.Pairs))
-	for _, p := range r.Pairs {
-		pairs = append(pairs, types.PairOut{
-			A: p.A, B: p.B, Similarity: p.Similarity,
-			Matches: toMatches(p.Matches),
-		})
+// SummaryToCompareResp 落盘摘要 → 同步 Compare 响应。
+func SummaryToCompareResp(sum resultfile.Summary) *types.CompareResp {
+	return &types.CompareResp{
+		RunId:           sum.RunID,
+		Status:          "done",
+		PairCount:       sum.PairCount,
+		ParseErrorCount: sum.ParseErrorCount,
+		MaxSimilarity:   sum.MaxSimilarity,
+		OutputDir:       sum.OutputDir,
+		PairsFile:       sum.PairsFile,
+		ManifestFile:    sum.ManifestFile,
+		ParseErrorsFile: sum.ParseErrorsFile,
 	}
-	perrs := make([]types.ParseErrorOut, 0, len(r.ParseErrors))
-	for _, e := range r.ParseErrors {
-		perrs = append(perrs, types.ParseErrorOut{
-			Submission: e.Submission, File: e.File, Error: e.Error,
-		})
-	}
-	return &types.CompareResp{Pairs: pairs, ParseErrors: perrs}
-}
-
-func toMatches(ms []compare.Match) []types.MatchSpan {
-	if len(ms) == 0 {
-		return nil
-	}
-	out := make([]types.MatchSpan, len(ms))
-	for i, m := range ms {
-		out[i] = types.MatchSpan{
-			AStart: m.AStart, AEnd: m.AEnd,
-			BStart: m.BStart, BEnd: m.BEnd,
-			Length: m.Length,
-		}
-	}
-	return out
 }

@@ -18,14 +18,14 @@ type SubmissionIn struct {
 	Files []FileContent `json:"files"`
 }
 
-// CompareParams 可逐任务覆盖的比对参数（缺省走 yaml）。
+// CompareParams 可逐任务覆盖的比对参数（缺省走代码默认）。
 type CompareParams struct {
 	Language          string   `json:"language,optional"`
 	MinMatch          int      `json:"min_match,optional"`
 	Threshold         float64  `json:"threshold,optional"`
 	TopK              int      `json:"top_k,optional"`
-	Workers           int      `json:"workers,optional"`            // GST 并发；>0 覆盖 MaxConcurrent
-	TokenizeWorkers   int      `json:"tokenize_workers,optional"`   // >0 覆盖；0 复用 workers/配置
+	Workers           int      `json:"workers,optional"`
+	TokenizeWorkers   int      `json:"tokenize_workers,optional"`
 	NGramSize         int      `json:"ngram_size,optional"`
 	MaxCandidatePairs int      `json:"max_candidate_pairs,optional"`
 	MaxMatches        int      `json:"max_matches,optional"`
@@ -39,41 +39,24 @@ type CompareReq struct {
 	Submissions []SubmissionIn `json:"submissions"`
 }
 
-// MatchSpan 匹配片段（token 下标）。
-type MatchSpan struct {
-	AStart int `json:"a_start"`
-	AEnd   int `json:"a_end"`
-	BStart int `json:"b_start"`
-	BEnd   int `json:"b_end"`
-	Length int `json:"length"`
-}
-
-// PairOut 一对结果。
-type PairOut struct {
-	A          string      `json:"a"`
-	B          string      `json:"b"`
-	Similarity float64     `json:"similarity"`
-	Matches    []MatchSpan `json:"matches,omitempty"`
-}
-
-// ParseErrorOut 单文件解析失败。
-type ParseErrorOut struct {
-	Submission string `json:"submission"`
-	File       string `json:"file"`
-	Error      string `json:"error"`
-}
-
-// CompareResp 比对响应。
+// CompareResp 同步比对摘要（明细见 pairs_file）。
 type CompareResp struct {
-	Pairs       []PairOut       `json:"pairs"`
-	ParseErrors []ParseErrorOut `json:"parse_errors,omitempty"`
+	RunId           string  `json:"run_id"`
+	Status          string  `json:"status"`
+	PairCount       int     `json:"pair_count"`
+	ParseErrorCount int     `json:"parse_error_count"`
+	MaxSimilarity   float64 `json:"max_similarity"`
+	OutputDir       string  `json:"output_dir"`
+	PairsFile       string  `json:"pairs_file"`
+	ManifestFile    string  `json:"manifest_file"`
+	ParseErrorsFile string  `json:"parse_errors_file,optional"`
 }
 
 // JobSubmitReq 异步批量任务；submissions 与 source_dir 二选一。
 type JobSubmitReq struct {
 	CompareParams
 	Submissions []SubmissionIn `json:"submissions,optional"`
-	SourceDir   string         `json:"source_dir,optional"` // 相对 SubmissionRoot
+	SourceDir   string         `json:"source_dir,optional"`
 }
 
 // JobSubmitResp 任务受理。
@@ -87,18 +70,29 @@ type JobGetReq struct {
 	Id string `path:"id"`
 }
 
-// JobGetResp 任务状态与结果。
+// JobGetResp 任务状态与落盘摘要。
 type JobGetResp struct {
-	Id              string          `json:"id"`
-	Status          string          `json:"status"`
-	Phase           string          `json:"phase,omitempty"`
-	SubmissionTotal int             `json:"submission_total,omitempty"`
-	SubmissionDone  int             `json:"submission_done,omitempty"`
-	PairTotal       int             `json:"pair_total,omitempty"`
-	PairDone        int             `json:"pair_done,omitempty"`
-	Pairs           []PairOut       `json:"pairs,omitempty"`
-	ParseErrors     []ParseErrorOut `json:"parse_errors,omitempty"`
-	Error           string          `json:"error,omitempty"`
-	CreatedAt       int64           `json:"created_at"`
-	UpdatedAt       int64           `json:"updated_at"`
+	Id              string  `json:"id"`
+	Status          string  `json:"status"`
+	Phase           string  `json:"phase,optional"`
+	SubmissionTotal int     `json:"submission_total,optional"`
+	SubmissionDone  int     `json:"submission_done,optional"`
+	PairTotal       int     `json:"pair_total,optional"`
+	PairDone        int     `json:"pair_done,optional"`
+	PairCount       int     `json:"pair_count,optional"`
+	ParseErrorCount int     `json:"parse_error_count,optional"`
+	MaxSimilarity   float64 `json:"max_similarity,optional"`
+	OutputDir       string  `json:"output_dir,optional"`
+	PairsFile       string  `json:"pairs_file,optional"`
+	ManifestFile    string  `json:"manifest_file,optional"`
+	ParseErrorsFile string  `json:"parse_errors_file,optional"`
+	Error           string  `json:"error,optional"`
+	CreatedAt       int64   `json:"created_at"`
+	UpdatedAt       int64   `json:"updated_at"`
+}
+
+// ResultGetReq 下载落盘明细。
+type ResultGetReq struct {
+	RunId string `path:"run_id"`
+	File  string `form:"file,optional"` // pairs|manifest|parse_errors
 }

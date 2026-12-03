@@ -8,6 +8,7 @@ service Similarity {
   rpc Compare(CompareRequest) returns (CompareReply);
   rpc Submit(SubmitRequest) returns (SubmitReply);
   rpc GetJob(GetJobRequest) returns (GetJobReply);
+  rpc GetResult(GetResultRequest) returns (stream ResultChunk);
 }
 
 message HealthRequest {}
@@ -42,30 +43,16 @@ message CompareRequest {
   optional bool omit_matches = 12;
 }
 
-message MatchSpan {
-  int32 a_start = 1;
-  int32 a_end = 2;
-  int32 b_start = 3;
-  int32 b_end = 4;
-  int32 length = 5;
-}
-
-message PairResult {
-  string a = 1;
-  string b = 2;
-  double similarity = 3;
-  repeated MatchSpan matches = 4;
-}
-
-message ParseError {
-  string submission = 1;
-  string file = 2;
-  string error = 3;
-}
-
 message CompareReply {
-  repeated PairResult pairs = 1;
-  repeated ParseError parse_errors = 2;
+  string run_id = 1;
+  string status = 2;
+  int32 pair_count = 3;
+  int32 parse_error_count = 4;
+  double max_similarity = 5;
+  string output_dir = 6;
+  string pairs_file = 7;
+  string manifest_file = 8;
+  string parse_errors_file = 9;
 }
 
 message SubmitRequest {
@@ -96,14 +83,28 @@ message GetJobRequest {
 message GetJobReply {
   string id = 1;
   string status = 2;
-  repeated PairResult pairs = 3;
-  repeated ParseError parse_errors = 4;
-  string error = 5;
-  int64 created_at = 6;
-  int64 updated_at = 7;
-  string phase = 8;
-  int32 submission_total = 9;
-  int32 submission_done = 10;
-  int32 pair_total = 11;
-  int32 pair_done = 12;
+  string error = 3;
+  int64 created_at = 4;
+  int64 updated_at = 5;
+  string phase = 6;
+  int32 submission_total = 7;
+  int32 submission_done = 8;
+  int32 pair_total = 9;
+  int32 pair_done = 10;
+  int32 pair_count = 11;
+  int32 parse_error_count = 12;
+  double max_similarity = 13;
+  string output_dir = 14;
+  string pairs_file = 15;
+  string manifest_file = 16;
+  string parse_errors_file = 17;
+}
+
+message GetResultRequest {
+  string run_id = 1;
+  string file = 2; // pairs|manifest|parse_errors
+}
+
+message ResultChunk {
+  bytes data = 1;
 }

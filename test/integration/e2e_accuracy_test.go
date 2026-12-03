@@ -198,14 +198,24 @@ func TestE2EMatchDetail(t *testing.T) {
 	if len(with.Pairs) == 0 || len(with.Pairs[0].Matches) == 0 {
 		t.Fatalf("expected tiles when OmitMatches=false: %+v", with.Pairs)
 	}
+	if len(with.Pairs[0].AFiles) == 0 || len(with.Pairs[0].BFiles) == 0 {
+		t.Fatalf("expected a_files/b_files: %+v", with.Pairs[0])
+	}
+	m0 := with.Pairs[0].Matches[0]
+	if m0.AFile == "" || m0.BFile == "" {
+		t.Fatalf("expected match file paths: %+v", m0)
+	}
+	if m0.AStartLine < 1 || m0.AEndLine < 1 || m0.BStartLine < 1 || m0.BEndLine < 1 {
+		t.Fatalf("expected source lines: %+v", m0)
+	}
 	if len(omit.Pairs) == 0 {
 		t.Fatal("expected pair when omit")
 	}
 	if len(omit.Pairs[0].Matches) != 0 {
 		t.Fatalf("expected no tiles when omit, got %d", len(omit.Pairs[0].Matches))
 	}
-	t.Logf("detail tiles=%d sim=%.4f; omit sim=%.4f",
-		len(with.Pairs[0].Matches), with.Pairs[0].Similarity, omit.Pairs[0].Similarity)
+	t.Logf("detail tiles=%d sim=%.4f a_file=%s lines=%d-%d; omit sim=%.4f",
+		len(with.Pairs[0].Matches), with.Pairs[0].Similarity, m0.AFile, m0.AStartLine, m0.AEndLine, omit.Pairs[0].Similarity)
 }
 
 // TestE2EAllLanguagesSmoke 五种语言前端均可 tokenize + 比对。

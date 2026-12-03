@@ -26,7 +26,7 @@
 - **目录 / 压缩包**：`pkg/ingest` 统一摄入；HTTP `POST /jobs/upload`；JSON `source_dir`（需 `SubmissionRoot`）；CLI `--dir` / `--archive`
 - **两级并发**：提交级 Tokenize 池 + GST worker 池；候选对可按 Shared 截断 `MaxCandidatePairs`
 - **多语言可扩展**：内置 Java / Python / Go / C / C++；新语言 = 生成 parser + `Frontend` + 注册
-- **逐任务参数**：`min_match` / `threshold` / `top_k` / `workers` / `tokenize_workers` / `ngram_size` / `enable_lsh` / `omit_matches` 等可请求或 CLI 覆盖；yaml 为默认
+- **逐任务参数**：`min_match` / `threshold` / `top_k` / `workers` / `tokenize_workers` / `ngram_size` / `enable_lsh` / `omit_matches` 等可请求或 CLI 覆盖；未传用代码默认
 - **出站回调**：yaml `Callbacks[]`；job 终态并行 HMAC POST（与入站同算法、密钥独立）；请求不带 `callback_url`
 - **签名鉴权**：类微信 HMAC，可开关；禁 Bearer
 - **可观测**：Prometheus；统一 JSON 包络；请求体上限 / 超时可配
@@ -86,63 +86,90 @@ make run
 | Prometheus（HTTP） | `http://127.0.0.1:9093/metrics` |
 | Prometheus（gRPC） | `http://127.0.0.1:9094/metrics` |
 
-配置文件：[`etc/similarity.yaml`](etc/similarity.yaml)。
+配置文件：[`etc/similarity.yaml`](etc/similarity.yaml)。冒烟：
 
 ```bash
-# 健康检查
 curl -s localhost:8890/api/v1/health
+```
 
-# 同步比对（Java 改名样例）
-curl -s localhost:8890/api/v1/compare -H 'Content-Type: application/json' -d '{
+## 请求与输入约定
+
+三种入口（HTTP / gRPC / CLI）共用同一套「提交」模型与目录布局；协议只回**摘要**，明细一律落盘（见「结果外置」）。
+
+### 目录 / 压缩包布局（`pkg/ingest`）
+
+目录与 **zip / tar.gz** 规则相同。
+
+**推荐：顶层一目录 = 一份提交（多文件）**
+
+```text
+subs.zip 或 ./subs/
+├── alice/
+│   ├── Main.java
+│   └── Util.java
+├── bob/
+│   └── Main.java
+└── carol/
+    └── Main.java
+```
+
+- 提交 `id` = 顶层目录名（`alice` / `bob`）
+- 文件 `path` 保留相对路径（如 `alice/Main.java`），会出现在结果 `a_files` / match 的 `a_file`
+
+**扁平：无顶层子目录时，每个源文件 = 一份提交**
+
+```text
+a.java
+b.java
+```
+
+- 提交 `id` = 文件名；适合两两小样例
+
+其它：
+
+- 扩展名：`.java` / `.py` / `.go` / `.c|.h` / `.cpp|.cc|.cxx|.hpp|.hh`；可再按请求 `language` 过滤
+- 忽略 `__MACOSX`、`.DS_Store`、隐藏名；拒绝 Zip Slip（`..` / 绝对路径）
+- 体积上限：`Compare.MaxSourceBytes` / `MaxArchiveBytes` / `MaxSubmissions` / `MaxFilesPerSubmission`
+
+### HTTP
+
+| 场景 | 方法 | 说明 |
+| --- | --- | --- |
+| 小批量（正文在 JSON） | `POST /api/v1/compare` | 同步；返回摘要 |
+| JSON 异步 | `POST /api/v1/jobs` | `submissions` 与 compare 同形 |
+| 压缩包 | `POST /api/v1/jobs/upload` | multipart：`file` + 比对参数字段 |
+| 服务器本地目录 | `POST /api/v1/jobs` | `source_dir` 相对 `Compare.SubmissionRoot` |
+| 查任务 | `GET /api/v1/jobs/:id` | 进度 + 摘要（无 pairs 正文） |
+| 下明细 | `GET /api/v1/results/:run_id?file=…` | `pairs` / `manifest` / `parse_errors`；异步时 job id = run_id |
+
+同步 compare 请求体：
+
+```json
+{
   "language": "java",
   "min_match": 8,
   "threshold": 0.3,
+  "omit_matches": false,
   "submissions": [
-    {"id": "a", "files": [{"path": "a.java", "content": "class A{int f(int n){int s=0;for(int i=1;i<=n;i++){if(i%2==0)s=s+i;else s=s+i*2;}return s;}}"}]},
-    {"id": "b", "files": [{"path": "b.java", "content": "class B{int g(int m){int t=0;for(int j=1;j<=m;j++){if(j%2==0)t=t+j;else t=t+j*2;}return t;}}"}]}
+    {"id": "a", "files": [{"path": "a.java", "content": "class A { ... }"}]},
+    {"id": "b", "files": [{"path": "b.java", "content": "class B { ... }"}]}
   ]
-}'
-
-# CLI（参数可逐次覆盖）
-./bin/light-similarity-cli compare a.java b.java --lang java --min-match 8 --omit-matches=false
-./bin/light-similarity-cli batch --dir ./subs --lang java --workers 8 --enable-lsh=true
-./bin/light-similarity-cli batch --archive ./subs.zip --lang java --threshold 0.4 --top-k 50
+}
 ```
 
-### 逐任务 Compare 参数
-
-HTTP JSON / multipart upload / gRPC / CLI 均可覆盖下列字段；未传则用 `etc/similarity.yaml` 的 `Compare.*`。
-
-| 请求字段 | 覆盖规则 | 说明 |
-| --- | --- | --- |
-| `language` | 非空 | 语言提示 / 扩展过滤 |
-| `min_match` / `threshold` / `top_k` | `>0` | GST / 阈值 / TopK |
-| `workers` | `>0` | GST 并发（配置项 `MaxConcurrent`） |
-| `tokenize_workers` | `>0` | tokenize 并发；0 复用 workers/配置 |
-| `ngram_size` / `max_candidate_pairs` / `max_matches` | `>0` | n-gram、候选截断、tiles 上限 |
-| `enable_lsh` / `omit_matches` | 显式布尔 | 指针语义：缺省不覆盖；同步 compare 默认保留 matches |
-
-仍仅 yaml：`MaxSourceBytes`、`MaxArchiveBytes`、`MaxSubmissions`、`SubmissionRoot`、`MaxInFlightJobs`、`TaskTTLSeconds` 等配额与安全项。
-
-### 摄入约定
-
-目录与压缩包共用同一布局规则（`pkg/ingest`）：
-
-| 布局 | 行为 |
-| --- | --- |
-| 有顶层子目录 | 每个顶层目录 = 一份提交（目录名即 `id`） |
-| 无顶层目录（扁平文件） | 每个源文件 = 一份提交 |
-
-- 支持扩展名：`.java` / `.py` / `.go` / `.c|.h` / `.cpp|.cc|.cxx|.hpp|.hh`；可按 `language` 再过滤。
-- 忽略 `__MACOSX`、`.DS_Store`、隐藏名；拒绝 Zip Slip（`..` / 绝对路径）。
-- 体积上限见 `Compare.MaxSourceBytes` / `MaxArchiveBytes` / `MaxSubmissions` / `MaxFilesPerSubmission`。
+响应 `data` 为摘要（`run_id` / `pair_count` / `max_similarity` / `pairs_file` / `manifest_file` 等），**不含** `pairs[]`。拉明细：
 
 ```bash
-# 压缩包上传 → 异步 job（大二进制请用 HTTP；本轮 gRPC 不提供 upload RPC）
-curl -s localhost:8890/api/v1/jobs/upload \
-  -F file=@subs.zip -F language=go -F min_match=8 -F threshold=0.3 -F workers=4
+curl -s "localhost:8890/api/v1/results/<run_id>?file=pairs"
+```
 
-# JSON jobs：运维同步目录（需配置 Compare.SubmissionRoot）
+压缩包上传与 `source_dir`：
+
+```bash
+curl -s localhost:8890/api/v1/jobs/upload \
+  -F file=@subs.zip -F language=java -F min_match=8 -F threshold=0.3 -F workers=4
+
+# 需配置 Compare.SubmissionRoot
 curl -s localhost:8890/api/v1/jobs -H 'Content-Type: application/json' -d '{
   "language": "go",
   "source_dir": "contest-a/p100",
@@ -152,11 +179,68 @@ curl -s localhost:8890/api/v1/jobs -H 'Content-Type: application/json' -d '{
 }'
 ```
 
+### gRPC
+
+与 HTTP 同语义（见 [`pb/similarity.proto`](pb/similarity.proto)）：
+
+| RPC | 对应 |
+| --- | --- |
+| `Compare` | 同步比对 → 摘要 |
+| `Submit` | 异步（`submissions` 或 `source_dir`） |
+| `GetJob` | 任务进度 + 摘要 |
+| `GetResult` | 流式下载明细（`file=pairs|manifest|parse_errors`） |
+
+**无 upload RPC**；大二进制请用 HTTP `POST /api/v1/jobs/upload`。
+
+### CLI
+
+```bash
+# 两文件精比：stdout 打印摘要；明细在 --output-dir/<run_id>/
+./bin/light-similarity-cli compare a.java b.java --lang java --omit-matches=false
+
+# 目录或压缩包（布局同上）；--dir 与 --archive 互斥
+./bin/light-similarity-cli batch --dir ./subs --lang java --workers 8 --output-dir ./similarity-out
+./bin/light-similarity-cli batch --archive ./subs.zip --lang java --threshold 0.4 --top-k 50
+```
+
+### 逐任务 Compare 参数
+
+HTTP JSON / multipart / gRPC / CLI 均可覆盖；未传则用 `pkg/compare` 代码默认（如 `MinMatch=12`、`Threshold=0.3`）。
+
+| 请求字段 | 覆盖规则 | 说明 |
+| --- | --- | --- |
+| `language` | 非空 | 语言提示 / 扩展过滤 |
+| `min_match` / `threshold` / `top_k` | `>0` | GST / 阈值 / TopK |
+| `workers` | `>0` | GST 并发（默认 `MaxConcurrent=8`） |
+| `tokenize_workers` | `>0` | tokenize 并发；0 复用 workers |
+| `ngram_size` / `max_candidate_pairs` / `max_matches` | `>0` | n-gram、候选截断、tiles 上限 |
+| `enable_lsh` / `omit_matches` | 显式布尔 | 指针语义：缺省不覆盖；同步 compare 默认保留 matches |
+
+仍仅 yaml：`MaxSourceBytes`、`MaxArchiveBytes`、`MaxSubmissions`、`MaxFilesPerSubmission`、`SubmissionRoot`、`OutputRoot`、`MaxInFlightJobs`、`TaskTTLSeconds` 等。
+
+### 结果外置（统一 pairs_file）
+
+同步 / 异步 / CLI **一律落盘**；协议与回调只回摘要，**不内联** `pairs[]`。
+
+目录：`{OutputRoot}/{run_id}/`
+
+| 文件 | 内容 |
+| --- | --- |
+| `manifest.json` | 参数快照；每份提交的文件列表（`path` / `bytes` / **`content` 源码正文**） |
+| `pairs.jsonl` | 一行一对：`a`/`b` + **必填** `a_files`/`b_files` + `similarity` + `matches`（`a_file`/`b_file`、文件内 token 下标、源码起止行/列） |
+| `parse_errors.jsonl` | 解析失败（有错才写） |
+
+**前端展示建议**（业务系统解析）：
+
+1. 拉 `manifest`：按提交 id 取文件 `content`，渲染完整源码
+2. 拉 `pairs`：列表展示谁和谁、`similarity`
+3. 点开一对：用 `matches[]` 的 `a_file`/`b_file` + `a_start_line`~`a_end_line`（及 B 侧）在两侧源码上高亮「哪里相似」
+
 ### 出站回调（异步 jobs）
 
 任务进入 `done` / `failed` 且 yaml `Callbacks` 配置了有效目标时，向**全部**目标并行 `POST`（各目标独立密钥/重试）。签名算法与入站相同，密钥与 `Auth.AccessKeys` 分离。**请求不携带回调地址。**
 
-推送体对齐 `GET /jobs/:id`：`job_id`、`status`、进度字段、`pairs`/`parse_errors`（done 时）、`error`（failed 时）。Header：`Idempotency-Key`、`X-Similarity-Job-Id`、`X-Access-Key`、`X-Timestamp`、`X-Nonce`、`X-Sign`。
+推送体对齐 `GET /jobs/:id` 摘要：`job_id`、`status`、进度、`pair_count` / `pairs_file` / `manifest_file` 等（**无** pairs 数组）、`error`（failed 时）。Header：`Idempotency-Key`、`X-Similarity-Job-Id`、`X-Access-Key`、`X-Timestamp`、`X-Nonce`、`X-Sign`。
 
 ## API 约定
 
@@ -177,31 +261,84 @@ gRPC **无**该包络，直接返回 protobuf；错误用 gRPC status。
 | 协议 | 方法 | 路径 / RPC | 鉴权 | 说明 |
 | --- | --- | --- | --- | --- |
 | HTTP | GET | `/api/v1/health` | 否 | 健康与已注册语言 |
-| HTTP | POST | `/api/v1/compare` | Auth 开启时 | 同步比对 |
+| HTTP | POST | `/api/v1/compare` | Auth 开启时 | 同步比对（摘要） |
 | HTTP | POST | `/api/v1/jobs` | Auth 开启时 | 异步提交（`submissions` 或 `source_dir`） |
-| HTTP | POST | `/api/v1/jobs/upload` | Auth 开启时 | multipart 压缩包（`file` + 可选比对参数字段） |
-| HTTP | GET | `/api/v1/jobs/:id` | Auth 开启时 | 查询任务（含进度） |
-| gRPC | — | `similarity.Similarity/Health` | 否 | 同健康检查 |
-| gRPC | — | `similarity.Similarity/Compare` | Auth 开启时 | 同步比对 |
-| gRPC | — | `similarity.Similarity/Submit` | Auth 开启时 | 异步提交 |
-| gRPC | — | `similarity.Similarity/GetJob` | Auth 开启时 | 查询任务 |
+| HTTP | POST | `/api/v1/jobs/upload` | Auth 开启时 | multipart 压缩包 |
+| HTTP | GET | `/api/v1/jobs/:id` | Auth 开启时 | 查询任务（进度 + 摘要） |
+| HTTP | GET | `/api/v1/results/:run_id` | Auth 开启时 | 下载 `pairs`/`manifest`/`parse_errors` |
+| gRPC | — | `Health` / `Compare` / `Submit` / `GetJob` / `GetResult` | 同左 | 摘要 + 流式明细 |
 
-字段以 [`desc/similarity.api`](desc/similarity.api) / [`pb/similarity.proto`](pb/similarity.proto) 为准。响应：`pairs[]`（`a,b,similarity,matches[]`）；解析失败记入 `parse_errors[]`，不拖垮整批。
+字段以 [`desc/similarity.api`](desc/similarity.api) / [`pb/similarity.proto`](pb/similarity.proto) 为准。明细只在落盘文件中。
 
 ### 配置要点（`etc/similarity.yaml`）
 
 | 段 | 说明 |
 | --- | --- |
 | `Http` / `Grpc` | 协议开关与端口 |
-| `Compare.*` | 比对默认值与配额（见上表「逐任务参数」） |
-| `Compare.SubmissionRoot` / `MaxArchiveBytes` / `MaxSubmissions` | `source_dir` 根、压缩包与提交规模上限 |
-| `Compare.MaxInFlightJobs` / `TaskTTLSeconds` | 在途任务上限（超限业务码 429）、任务 TTL |
+| `Compare.*` | 仅服务端配额（引擎默认在代码，见上表「逐任务参数」） |
+| `Compare.SubmissionRoot` / `OutputRoot` | `source_dir` 根；结果落盘根（空则 `outputs`） |
+| `Compare.MaxArchiveBytes` / `MaxSubmissions` | 压缩包与提交规模上限 |
+| `Compare.MaxInFlightJobs` / `TaskTTLSeconds` | 在途任务上限（超限业务码 429）；任务与结果目录 TTL |
 | `Auth` | 鉴权开关与 `AccessKeys`；亦可环境变量 `SIMILARITY_ACCESS_KEYS` |
 | `Callbacks[]` | 出站目标：`Name`/`URL`/`AccessKeyId`/`SignSecret`/`TimeoutMs`/`MaxRetries`/`RetryBackoffMs`/`AllowPrivateIP`；URL 非空须配 `SignSecret` |
+
+## Docker
+
+仓库：`registry.cn-beijing.aliyuncs.com/jiangbytecr/light-similarity`。
+
+```bash
+IMG=registry.cn-beijing.aliyuncs.com/jiangbytecr/light-similarity:latest
+docker pull "$IMG"
+docker run --rm -p 8890:8890 -p 8891:8891 "$IMG"
+curl -s localhost:8890/api/v1/health
+```
+
+| 端口 | 用途 |
+| --- | --- |
+| `8890` | HTTP `/api/v1/*` |
+| `8891` | gRPC `similarity.Similarity` |
+
+### 自行构建 / 推送
+
+```bash
+make docker-build
+# 推送（需先 docker login registry.cn-beijing.aliyuncs.com）
+make docker-push
+
+# 指定版本
+make docker-build IMAGE_TAG=v0.1.0
+make docker-push IMAGE_TAG=v0.1.0
+```
 
 ## 算法与论文
 
 流水线：ANTLR 结构 token → n-gram / 部分倒排剪枝 → GST+KR → 相似度与匹配片段。
+
+```mermaid
+flowchart TD
+  A[提交集] --> B[并行 Tokenize<br/>ANTLR 结构 token]
+  B --> C{可比对提交 ≥ 2?}
+  C -->|否| Z[返回 parse_errors]
+  C -->|是| D[指纹 + n-gram]
+  D --> E[SourcererCC 部分倒排<br/>θ 前缀 / size / 上界]
+  E --> F{EnableLSH 且 N≥8?}
+  F -->|是| G[MinHash LSH 补强候选]
+  F -->|否| H[候选集合]
+  G --> H
+  H --> I{候选为空?}
+  I -->|是且 N≤32| J[全量对 + size filter]
+  I -->|是且 N>32| K[强制 LSH]
+  I -->|否| L[按 Shared 截断<br/>MaxCandidatePairs]
+  J --> L
+  K --> L
+  L --> M[并行预筛 n-gram<br/>+ GST / Karp–Rabin]
+  M --> N{sim ≥ threshold?}
+  N -->|是| O[保留 pair / matches]
+  N -->|否| P[丢弃]
+  O --> Q[按相似度排序取 TopK]
+  P --> Q
+  Q --> R[输出 pairs]
+```
 
 SourcererCC 风格前缀长度（对 bag 规模 `|b|`、阈值 θ）：
 
@@ -251,7 +388,7 @@ go test ./test/integration/ -run TestE2ELargeScaleSpeed -count=1 -timeout 30m -v
 | Type-4 | 0.30 | 0.25 | 0.54 | — | 观测（非目标） |
 | 无关对（vs Type-2 orig） | 0.00 | 0.00 | 0.19 | — | 均应 < 0.85 |
 
-同批 Java 排序：`type1 (1.00) ≥ type2 (1.00) ≥ type3 (0.84) > unrelated (0.00)`。`omit_matches=false` 可返回 tiles；五语言（含 C++ 内联样例）smoke 均通过。HTTP：`health → compare → jobs → upload → 回调` 全链路通过。
+同批 Java 排序：`type1 (1.00) ≥ type2 (1.00) ≥ type3 (0.84) > unrelated (0.00)`。`omit_matches=false` 时 pairs.jsonl 含带文件地址的 tiles；五语言 smoke 通过。HTTP：`health → compare → results → jobs → upload → 回调` 全链路通过。
 
 参数敏感（Type-3 Go）：
 

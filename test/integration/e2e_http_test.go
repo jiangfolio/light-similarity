@@ -65,15 +65,10 @@ func TestE2EHTTPFullPipeline(t *testing.T) {
 	c.Timeout = 60000
 	c.MaxBytes = 16 << 20
 	c.Http.Enabled = true
-	c.Compare.MinMatch = 8
-	c.Compare.Threshold = 0.2
-	c.Compare.TopK = 20
-	c.Compare.MaxConcurrent = 4
-	c.Compare.EnableLSH = true
-	c.Compare.OmitMatches = true
 	c.Compare.MaxArchiveBytes = 8 << 20
 	c.Compare.MaxInFlightJobs = 16
 	c.Compare.TaskTTLSeconds = 3600
+	c.Compare.OutputRoot = t.TempDir()
 	c.Auth.Enabled = false
 	c.Callbacks = []config.CallbackConf{{
 		Name: "e2e", URL: cbURL, SignSecret: "e2e-secret",
@@ -117,20 +112,26 @@ func TestE2EHTTPFullPipeline(t *testing.T) {
 		},
 	}
 	var cmp struct {
-		Pairs []struct {
-			A, B       string
-			Similarity float64
-			Matches    []any `json:"matches"`
-		} `json:"pairs"`
+		RunId         string  `json:"run_id"`
+		PairCount     int     `json:"pair_count"`
+		MaxSimilarity float64 `json:"max_similarity"`
+		PairsFile     string  `json:"pairs_file"`
 	}
 	mustPOSTJSON(t, base+"/api/v1/compare", cmpBody, &cmp)
-	if len(cmp.Pairs) == 0 || cmp.Pairs[0].Similarity < 0.6 {
-		t.Fatalf("compare pairs=%+v", cmp.Pairs)
+	if cmp.RunId == "" || cmp.PairsFile == "" || cmp.PairCount == 0 || cmp.MaxSimilarity < 0.6 {
+		t.Fatalf("compare summary=%+v", cmp)
 	}
-	if len(cmp.Pairs[0].Matches) == 0 {
-		t.Fatal("expected match tiles when omit_matches=false")
+	pair := fetchPairLine(t, base, cmp.RunId)
+	if pair.Similarity < 0.6 || len(pair.AFiles) == 0 || len(pair.BFiles) == 0 {
+		t.Fatalf("pairs.jsonl line=%+v", pair)
 	}
-	t.Logf("compare sim=%.4f tiles=%d", cmp.Pairs[0].Similarity, len(cmp.Pairs[0].Matches))
+	if len(pair.Matches) == 0 || pair.Matches[0].AFile == "" || pair.Matches[0].BFile == "" {
+		t.Fatalf("expected file-addressed matches: %+v", pair.Matches)
+	}
+	if pair.Matches[0].AStartLine < 1 || pair.Matches[0].BStartLine < 1 {
+		t.Fatalf("expected source lines: %+v", pair.Matches[0])
+	}
+	t.Logf("compare sim=%.4f tiles=%d a_file=%s a_line=%d", pair.Similarity, len(pair.Matches), pair.Matches[0].AFile, pair.Matches[0].AStartLine)
 
 	// 3. async job
 	jobBody := map[string]any{
@@ -153,10 +154,10 @@ func TestE2EHTTPFullPipeline(t *testing.T) {
 	if job.Status != "done" {
 		t.Fatalf("job status=%s err=%s", job.Status, job.Error)
 	}
-	if len(job.Pairs) == 0 || job.Pairs[0].Similarity < 0.6 {
-		t.Fatalf("job pairs=%+v", job.Pairs)
+	if job.PairCount == 0 || job.MaxSimilarity < 0.6 || job.PairsFile == "" {
+		t.Fatalf("job summary=%+v", job)
 	}
-	t.Logf("job phase=%s sim=%.4f submission_done=%d", job.Phase, job.Pairs[0].Similarity, job.SubmissionDone)
+	t.Logf("job phase=%s max_sim=%.4f submission_done=%d pairs_file=%s", job.Phase, job.MaxSimilarity, job.SubmissionDone, job.PairsFile)
 
 	// 4. upload zip
 	var zipBuf bytes.Buffer
@@ -175,10 +176,10 @@ func TestE2EHTTPFullPipeline(t *testing.T) {
 		"language": "go", "min_match": "6", "threshold": "0.2", "workers": "4",
 	}, &up)
 	upJob := waitJob(t, base, up.Id)
-	if upJob.Status != "done" || len(upJob.Pairs) == 0 {
+	if upJob.Status != "done" || upJob.PairCount == 0 || upJob.PairsFile == "" {
 		t.Fatalf("upload job=%+v", upJob)
 	}
-	t.Logf("upload sim=%.4f", upJob.Pairs[0].Similarity)
+	t.Logf("upload max_sim=%.4f pairs_file=%s", upJob.MaxSimilarity, upJob.PairsFile)
 
 	// 5. callback received for async jobs
 	deadline := time.Now().Add(5 * time.Second)
@@ -231,10 +232,49 @@ type jobView struct {
 	Phase           string  `json:"phase"`
 	Error           string  `json:"error"`
 	SubmissionDone  int     `json:"submission_done"`
-	Pairs           []struct {
-		A, B       string
-		Similarity float64
-	} `json:"pairs"`
+	PairCount       int     `json:"pair_count"`
+	MaxSimilarity   float64 `json:"max_similarity"`
+	PairsFile       string  `json:"pairs_file"`
+}
+
+type pairLine struct {
+	A          string   `json:"a"`
+	B          string   `json:"b"`
+	AFiles     []string `json:"a_files"`
+	BFiles     []string `json:"b_files"`
+	Similarity float64  `json:"similarity"`
+	Matches []struct {
+		AFile      string `json:"a_file"`
+		BFile      string `json:"b_file"`
+		AStart     int    `json:"a_start"`
+		AEnd       int    `json:"a_end"`
+		BStart     int    `json:"b_start"`
+		BEnd       int    `json:"b_end"`
+		Length     int    `json:"length"`
+		AStartLine int    `json:"a_start_line"`
+		AEndLine   int    `json:"a_end_line"`
+		BStartLine int    `json:"b_start_line"`
+		BEndLine   int    `json:"b_end_line"`
+	} `json:"matches"`
+}
+
+func fetchPairLine(t *testing.T, base, runID string) pairLine {
+	t.Helper()
+	resp, err := http.Get(base + "/api/v1/results/" + runID + "?file=pairs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("results status=%d body=%s", resp.StatusCode, b)
+	}
+	dec := json.NewDecoder(resp.Body)
+	var line pairLine
+	if err := dec.Decode(&line); err != nil {
+		t.Fatal(err)
+	}
+	return line
 }
 
 func waitHTTP(t *testing.T, url string) {

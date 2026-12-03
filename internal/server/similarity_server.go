@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"io"
 
 	logiccompare "github.com/jiangbyte/light-similarity/internal/logic/compare"
 	"github.com/jiangbyte/light-similarity/internal/logic/health"
 	logicjob "github.com/jiangbyte/light-similarity/internal/logic/job"
+	logicresult "github.com/jiangbyte/light-similarity/internal/logic/result"
 	"github.com/jiangbyte/light-similarity/internal/svc"
 	"github.com/jiangbyte/light-similarity/internal/types"
 	"github.com/jiangbyte/light-similarity/pb"
@@ -69,19 +71,46 @@ func (s *SimilarityServer) GetJob(ctx context.Context, in *pb.GetJobRequest) (*p
 	if err != nil {
 		return nil, err
 	}
-	out := &pb.GetJobReply{
+	return &pb.GetJobReply{
 		Id: resp.Id, Status: resp.Status, Error: resp.Error,
 		CreatedAt: resp.CreatedAt, UpdatedAt: resp.UpdatedAt,
-		Phase: resp.Phase,
-		SubmissionTotal: int32(resp.SubmissionTotal),
-		SubmissionDone:  int32(resp.SubmissionDone),
-		PairTotal:       int32(resp.PairTotal),
-		PairDone:        int32(resp.PairDone),
+		Phase:             resp.Phase,
+		SubmissionTotal:   int32(resp.SubmissionTotal),
+		SubmissionDone:    int32(resp.SubmissionDone),
+		PairTotal:         int32(resp.PairTotal),
+		PairDone:          int32(resp.PairDone),
+		PairCount:         int32(resp.PairCount),
+		ParseErrorCount:   int32(resp.ParseErrorCount),
+		MaxSimilarity:     resp.MaxSimilarity,
+		OutputDir:         resp.OutputDir,
+		PairsFile:         resp.PairsFile,
+		ManifestFile:      resp.ManifestFile,
+		ParseErrorsFile:   resp.ParseErrorsFile,
+	}, nil
+}
+
+func (s *SimilarityServer) GetResult(req *pb.GetResultRequest, stream pb.Similarity_GetResultServer) error {
+	l := logicresult.NewGetResultLogic(stream.Context(), s.svcCtx)
+	f, _, err := l.Open(&types.ResultGetReq{RunId: req.GetRunId(), File: req.GetFile()})
+	if err != nil {
+		return err
 	}
-	cr := typesToCompareReply(&types.CompareResp{Pairs: resp.Pairs, ParseErrors: resp.ParseErrors})
-	out.Pairs = cr.Pairs
-	out.ParseErrors = cr.ParseErrors
-	return out, nil
+	defer f.Close()
+	buf := make([]byte, 32*1024)
+	for {
+		n, rerr := f.Read(buf)
+		if n > 0 {
+			if err := stream.Send(&pb.ResultChunk{Data: append([]byte(nil), buf[:n]...)}); err != nil {
+				return err
+			}
+		}
+		if rerr == io.EOF {
+			return nil
+		}
+		if rerr != nil {
+			return rerr
+		}
+	}
 }
 
 func pbToCompareParams(
@@ -120,25 +149,15 @@ func typesToCompareReply(resp *types.CompareResp) *pb.CompareReply {
 	if resp == nil {
 		return &pb.CompareReply{}
 	}
-	pairs := make([]*pb.PairResult, 0, len(resp.Pairs))
-	for _, p := range resp.Pairs {
-		ms := make([]*pb.MatchSpan, 0, len(p.Matches))
-		for _, m := range p.Matches {
-			ms = append(ms, &pb.MatchSpan{
-				AStart: int32(m.AStart), AEnd: int32(m.AEnd),
-				BStart: int32(m.BStart), BEnd: int32(m.BEnd),
-				Length: int32(m.Length),
-			})
-		}
-		pairs = append(pairs, &pb.PairResult{
-			A: p.A, B: p.B, Similarity: p.Similarity, Matches: ms,
-		})
+	return &pb.CompareReply{
+		RunId:           resp.RunId,
+		Status:          resp.Status,
+		PairCount:       int32(resp.PairCount),
+		ParseErrorCount: int32(resp.ParseErrorCount),
+		MaxSimilarity:   resp.MaxSimilarity,
+		OutputDir:       resp.OutputDir,
+		PairsFile:       resp.PairsFile,
+		ManifestFile:    resp.ManifestFile,
+		ParseErrorsFile: resp.ParseErrorsFile,
 	}
-	perrs := make([]*pb.ParseError, 0, len(resp.ParseErrors))
-	for _, e := range resp.ParseErrors {
-		perrs = append(perrs, &pb.ParseError{
-			Submission: e.Submission, File: e.File, Error: e.Error,
-		})
-	}
-	return &pb.CompareReply{Pairs: pairs, ParseErrors: perrs}
 }

@@ -26,24 +26,16 @@ type Toggle struct {
 	Enabled bool `json:",default=true"`
 }
 
-// CompareConf 相似度检测参数。
+// CompareConf 服务端配额与作业限制（引擎参数默认值在 pkg/compare，由请求覆盖）。
 type CompareConf struct {
-	MinMatch              int     `json:",default=12"`
-	Threshold             float64 `json:",default=0.3"`
-	TopK                  int     `json:",default=100"`
-	MaxConcurrent         int     `json:",default=8"`
-	TokenizeWorkers       int     `json:",default=0"`
-	EnableLSH             bool    `json:",default=true"`
-	NGramSize             int     `json:",default=5"`
-	MaxSourceBytes        int     `json:",default=1048576"`
-	MaxArchiveBytes       int     `json:",default=67108864"`
-	MaxSubmissions        int     `json:",default=5000"`
-	MaxFilesPerSubmission int     `json:",default=64"`
-	MaxCandidatePairs     int     `json:",default=50000"`
-	OmitMatches           bool    `json:",default=true"`
-	SubmissionRoot        string  `json:",optional"`
-	MaxInFlightJobs       int     `json:",default=32"`
-	TaskTTLSeconds        int     `json:",default=86400"`
+	MaxSourceBytes        int    `json:",default=1048576"`
+	MaxArchiveBytes       int    `json:",default=67108864"`
+	MaxSubmissions        int    `json:",default=5000"`
+	MaxFilesPerSubmission int    `json:",default=64"`
+	SubmissionRoot        string `json:",optional"`
+	OutputRoot            string `json:",optional"` // 结果落盘根；空则 outputs
+	MaxInFlightJobs       int    `json:",default=32"`
+	TaskTTLSeconds        int    `json:",default=86400"`
 }
 
 // AccessKeyConf 一对公开 Id + 服务端 Secret。
@@ -74,12 +66,6 @@ type CallbackConf struct {
 
 // Validate 校验关键配置。
 func (c *Config) Validate() error {
-	if c.Compare.MinMatch < 1 {
-		return fmt.Errorf("Compare.MinMatch must be >= 1")
-	}
-	if c.Compare.MaxConcurrent < 1 {
-		return fmt.Errorf("Compare.MaxConcurrent must be >= 1")
-	}
 	if c.Auth.Enabled && len(c.Auth.AccessKeys) == 0 {
 		if os.Getenv("SIMILARITY_ACCESS_KEYS") == "" {
 			return fmt.Errorf("Auth.Enabled 时需配置 AccessKeys 或 SIMILARITY_ACCESS_KEYS")

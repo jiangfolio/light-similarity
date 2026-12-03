@@ -19,10 +19,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Similarity_Health_FullMethodName  = "/similarity.Similarity/Health"
-	Similarity_Compare_FullMethodName = "/similarity.Similarity/Compare"
-	Similarity_Submit_FullMethodName  = "/similarity.Similarity/Submit"
-	Similarity_GetJob_FullMethodName  = "/similarity.Similarity/GetJob"
+	Similarity_Health_FullMethodName    = "/similarity.Similarity/Health"
+	Similarity_Compare_FullMethodName   = "/similarity.Similarity/Compare"
+	Similarity_Submit_FullMethodName    = "/similarity.Similarity/Submit"
+	Similarity_GetJob_FullMethodName    = "/similarity.Similarity/GetJob"
+	Similarity_GetResult_FullMethodName = "/similarity.Similarity/GetResult"
 )
 
 // SimilarityClient is the client API for Similarity service.
@@ -33,6 +34,7 @@ type SimilarityClient interface {
 	Compare(ctx context.Context, in *CompareRequest, opts ...grpc.CallOption) (*CompareReply, error)
 	Submit(ctx context.Context, in *SubmitRequest, opts ...grpc.CallOption) (*SubmitReply, error)
 	GetJob(ctx context.Context, in *GetJobRequest, opts ...grpc.CallOption) (*GetJobReply, error)
+	GetResult(ctx context.Context, in *GetResultRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ResultChunk], error)
 }
 
 type similarityClient struct {
@@ -83,6 +85,25 @@ func (c *similarityClient) GetJob(ctx context.Context, in *GetJobRequest, opts .
 	return out, nil
 }
 
+func (c *similarityClient) GetResult(ctx context.Context, in *GetResultRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ResultChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Similarity_ServiceDesc.Streams[0], Similarity_GetResult_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[GetResultRequest, ResultChunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Similarity_GetResultClient = grpc.ServerStreamingClient[ResultChunk]
+
 // SimilarityServer is the server API for Similarity service.
 // All implementations must embed UnimplementedSimilarityServer
 // for forward compatibility.
@@ -91,6 +112,7 @@ type SimilarityServer interface {
 	Compare(context.Context, *CompareRequest) (*CompareReply, error)
 	Submit(context.Context, *SubmitRequest) (*SubmitReply, error)
 	GetJob(context.Context, *GetJobRequest) (*GetJobReply, error)
+	GetResult(*GetResultRequest, grpc.ServerStreamingServer[ResultChunk]) error
 	mustEmbedUnimplementedSimilarityServer()
 }
 
@@ -112,6 +134,9 @@ func (UnimplementedSimilarityServer) Submit(context.Context, *SubmitRequest) (*S
 }
 func (UnimplementedSimilarityServer) GetJob(context.Context, *GetJobRequest) (*GetJobReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetJob not implemented")
+}
+func (UnimplementedSimilarityServer) GetResult(*GetResultRequest, grpc.ServerStreamingServer[ResultChunk]) error {
+	return status.Errorf(codes.Unimplemented, "method GetResult not implemented")
 }
 func (UnimplementedSimilarityServer) mustEmbedUnimplementedSimilarityServer() {}
 func (UnimplementedSimilarityServer) testEmbeddedByValue()                    {}
@@ -206,6 +231,17 @@ func _Similarity_GetJob_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Similarity_GetResult_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(GetResultRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(SimilarityServer).GetResult(m, &grpc.GenericServerStream[GetResultRequest, ResultChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Similarity_GetResultServer = grpc.ServerStreamingServer[ResultChunk]
+
 // Similarity_ServiceDesc is the grpc.ServiceDesc for Similarity service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -230,6 +266,12 @@ var Similarity_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Similarity_GetJob_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "GetResult",
+			Handler:       _Similarity_GetResult_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "pb/similarity.proto",
 }
