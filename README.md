@@ -278,7 +278,7 @@ gRPC **无**该包络，直接返回 protobuf；错误用 gRPC status。
 | `Compare.*` | 仅服务端配额（引擎默认在代码，见上表「逐任务参数」） |
 | `Compare.SubmissionRoot` / `OutputRoot` | `source_dir` 根；结果落盘根（空则 `outputs`） |
 | `Compare.MaxArchiveBytes` / `MaxSubmissions` | 压缩包与提交规模上限 |
-| `Compare.MaxInFlightJobs` / `TaskTTLSeconds` | 在途任务上限（超限业务码 429）；任务与结果目录 TTL |
+| `Compare.MaxInFlightJobs` / `TaskTTLSeconds` | 在途任务上限（超限业务码 429）；任务与结果目录 TTL（默认 `604800`=7d） |
 | `Auth` | 鉴权开关与 `AccessKeys`；亦可环境变量 `SIMILARITY_ACCESS_KEYS` |
 | `Callbacks[]` | 出站目标：`Name`/`URL`/`AccessKeyId`/`SignSecret`/`TimeoutMs`/`MaxRetries`/`RetryBackoffMs`/`AllowPrivateIP`；URL 非空须配 `SignSecret` |
 

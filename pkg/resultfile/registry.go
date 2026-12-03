@@ -15,10 +15,10 @@ type Registry struct {
 	runs  map[string]time.Time
 }
 
-// NewRegistry 创建登记表；ttl<=0 默认 24h。
+// NewRegistry 创建登记表；ttl<=0 默认 7d。
 func NewRegistry(root string, ttl time.Duration) *Registry {
 	if ttl <= 0 {
-		ttl = 24 * time.Hour
+		ttl = 7 * 24 * time.Hour
 	}
 	r := &Registry{
 		Store: New(root),

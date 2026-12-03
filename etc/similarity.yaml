@@ -32,7 +32,7 @@ Compare:
   SubmissionRoot: ""
   OutputRoot: "outputs"  # 结果 manifest/pairs.jsonl 落盘根；容器 WORKDIR 下相对路径
   MaxInFlightJobs: 32
-  TaskTTLSeconds: 86400
+  TaskTTLSeconds: 604800  # 7d；任务与结果目录 TTL
 
 Auth:
   Enabled: false

@@ -35,7 +35,7 @@ type CompareConf struct {
 	SubmissionRoot        string `json:",optional"`
 	OutputRoot            string `json:",optional"` // 结果落盘根；空则 outputs
 	MaxInFlightJobs       int    `json:",default=32"`
-	TaskTTLSeconds        int    `json:",default=86400"`
+	TaskTTLSeconds        int    `json:",default=604800"` // 7d
 }
 
 // AccessKeyConf 一对公开 Id + 服务端 Secret。

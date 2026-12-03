@@ -59,7 +59,7 @@ type Store struct {
 // New 创建任务存储；results 用于落盘；maxInFlight<=0 表示不限制；hooks 可为 nil。
 func New(eng *compare.Engine, results *resultfile.Registry, ttl time.Duration, maxInFlight int, hooks *callback.Dispatcher) *Store {
 	if ttl <= 0 {
-		ttl = 24 * time.Hour
+		ttl = 7 * 24 * time.Hour
 	}
 	s := &Store{
 		eng:         eng,
