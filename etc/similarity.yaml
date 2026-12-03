@@ -2,7 +2,7 @@ Name: light-similarity
 Host: 0.0.0.0
 Port: 8890
 Timeout: 60000
-MaxBytes: 33554432
+MaxBytes: 67108864
 
 Http:
   Enabled: true
@@ -28,9 +28,17 @@ Compare:
   Threshold: 0.3
   TopK: 100
   MaxConcurrent: 8
+  TokenizeWorkers: 0
   EnableLSH: true
   NGramSize: 5
   MaxSourceBytes: 1048576
+  MaxArchiveBytes: 67108864
+  MaxSubmissions: 5000
+  MaxFilesPerSubmission: 64
+  MaxCandidatePairs: 50000
+  OmitMatches: true
+  SubmissionRoot: ""
+  MaxInFlightJobs: 32
   TaskTTLSeconds: 86400
 
 Auth:
@@ -40,7 +48,20 @@ Auth:
     - Id: demo
       Secret: "change-me"
 
+# 异步 job 终态（done/failed）出站回调；空则不推送。请求不携带 callback_url。
+Callbacks: []
+# Callbacks:
+#   - Name: oj
+#     URL: https://example.com/hooks/similarity
+#     AccessKeyId: similarity
+#     SignSecret: "change-me-callback"
+#     TimeoutMs: 3000
+#     MaxRetries: 3
+#     RetryBackoffMs: 500
+#     AllowPrivateIP: false
+
 Log:
   ServiceName: light-similarity
   Mode: console
   Level: info
+

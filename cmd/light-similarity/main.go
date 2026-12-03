@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jiangbyte/light-similarity/pkg/compare"
+	"github.com/jiangbyte/light-similarity/pkg/ingest"
 	"github.com/jiangbyte/light-similarity/pkg/lang"
 )
 
@@ -36,8 +37,14 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `light-similarity CLI — 代码相似度检测
 
 Usage:
-  light-similarity compare <a> <b> [--lang <lang>] [--min-match N]
-  light-similarity batch --dir <dir> [--lang <lang>] [--threshold F] [--top-k N]
+  light-similarity compare <a> <b> [options]
+  light-similarity batch --dir <dir>|--archive <path> [options]
+
+Options (compare / batch):
+  --lang --min-match --threshold --top-k
+  --workers --tokenize-workers --ngram-size
+  --enable-lsh --omit-matches
+  --max-candidate-pairs --max-matches
 
 `)
 }
@@ -45,8 +52,11 @@ Usage:
 func cmdCompare(args []string) {
 	fs := flag.NewFlagSet("compare", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	langName := fs.String("lang", "", "language (or infer from extension)")
-	minMatch := fs.Int("min-match", 12, "minimum match length M")
+	p := registerCompareFlags(fs)
+	// compare 默认：保留 matches、关 LSH、较小 top-k
+	*p.topK = 10
+	*p.enableLSH = false
+	*p.omitMatches = false
 	flagArgs, files := splitArgs(args)
 	if err := fs.Parse(flagArgs); err != nil {
 		os.Exit(2)
@@ -65,10 +75,7 @@ func cmdCompare(args []string) {
 	res := eng.Run(context.Background(), []compare.SubmissionInput{
 		{ID: filepath.Base(files[0]), Files: []compare.FileInput{{Path: files[0], Content: a}}},
 		{ID: filepath.Base(files[1]), Files: []compare.FileInput{{Path: files[1], Content: b}}},
-	}, compare.EngineOptions{
-		Language: *langName, MinMatch: *minMatch, Threshold: 0, TopK: 10,
-		MaxConcurrent: 2, EnableLSH: false,
-	})
+	}, p.toEngineOpt(false))
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	must(enc.Encode(res))
@@ -77,102 +84,95 @@ func cmdCompare(args []string) {
 func cmdBatch(args []string) {
 	fs := flag.NewFlagSet("batch", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	dir := fs.String("dir", "", "directory of submissions (each subdir or each file)")
-	langName := fs.String("lang", "", "language")
-	threshold := fs.Float64("threshold", 0.3, "similarity threshold")
-	topK := fs.Int("top-k", 100, "top K pairs")
-	minMatch := fs.Int("min-match", 12, "minimum match length M")
+	dir := fs.String("dir", "", "directory of submissions")
+	archive := fs.String("archive", "", "zip / tar.gz archive")
+	p := registerCompareFlags(fs)
+	// batch 默认：omit matches、开 LSH
+	*p.enableLSH = true
+	*p.omitMatches = true
 	flagArgs, _ := splitArgs(args)
 	if err := fs.Parse(flagArgs); err != nil {
 		os.Exit(2)
 	}
-	if strings.TrimSpace(*dir) == "" {
-		fmt.Fprintln(os.Stderr, "--dir required")
+	if strings.TrimSpace(*dir) == "" && strings.TrimSpace(*archive) == "" {
+		fmt.Fprintln(os.Stderr, "--dir or --archive required")
+		os.Exit(2)
+	}
+	if strings.TrimSpace(*dir) != "" && strings.TrimSpace(*archive) != "" {
+		fmt.Fprintln(os.Stderr, "--dir and --archive are mutually exclusive")
 		os.Exit(2)
 	}
 
-	inputs, err := loadDir(*dir, *langName)
+	opt := ingest.Options{Language: *p.lang}
+	var inputs []compare.SubmissionInput
+	var err error
+	if *archive != "" {
+		data, rerr := os.ReadFile(*archive)
+		must(rerr)
+		format, ferr := ingest.DetectFormat(*archive)
+		must(ferr)
+		inputs, err = ingest.LoadArchiveBytes(data, format, opt)
+	} else {
+		inputs, err = ingest.LoadDir(*dir, opt)
+	}
 	must(err)
+
 	eng := compare.NewEngine(lang.Default())
-	res := eng.Run(context.Background(), inputs, compare.EngineOptions{
-		Language: *langName, MinMatch: *minMatch, Threshold: *threshold, TopK: *topK,
-		MaxConcurrent: 8, EnableLSH: true,
-	})
+	res := eng.Run(context.Background(), inputs, p.toEngineOpt(true))
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	must(enc.Encode(res))
 }
 
-// loadDir 支持：子目录各为一份提交，或扁平单文件各为一份提交。
-func loadDir(dir, language string) ([]compare.SubmissionInput, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	var inputs []compare.SubmissionInput
-	hasSubdir := false
-	for _, e := range entries {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
-			hasSubdir = true
-			break
-		}
-	}
-	if hasSubdir {
-		for _, e := range entries {
-			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-				continue
-			}
-			sub := filepath.Join(dir, e.Name())
-			files, err := collectFiles(sub, language)
-			if err != nil {
-				return nil, err
-			}
-			if len(files) == 0 {
-				continue
-			}
-			inputs = append(inputs, compare.SubmissionInput{ID: e.Name(), Files: files})
-		}
-		return inputs, nil
-	}
-	for _, e := range entries {
-		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		p := filepath.Join(dir, e.Name())
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return nil, err
-		}
-		inputs = append(inputs, compare.SubmissionInput{
-			ID: e.Name(),
-			Files: []compare.FileInput{{Path: p, Content: b}},
-		})
-	}
-	return inputs, nil
+type cliParams struct {
+	lang              *string
+	minMatch          *int
+	threshold         *float64
+	topK              *int
+	workers           *int
+	tokenizeWorkers   *int
+	ngramSize         *int
+	maxCandidatePairs *int
+	maxMatches        *int
+	enableLSH         *bool
+	omitMatches       *bool
 }
 
-func collectFiles(dir, language string) ([]compare.FileInput, error) {
-	var out []compare.FileInput
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return err
-		}
-		if language == "" {
-			ext := strings.ToLower(filepath.Ext(path))
-			switch ext {
-			case ".java", ".py", ".go", ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh":
-			default:
-				return nil
-			}
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		out = append(out, compare.FileInput{Path: path, Content: b})
-		return nil
-	})
-	return out, err
+func registerCompareFlags(fs *flag.FlagSet) *cliParams {
+	return &cliParams{
+		lang:              fs.String("lang", "", "language"),
+		minMatch:          fs.Int("min-match", 12, "minimum match length M"),
+		threshold:         fs.Float64("threshold", 0.3, "similarity threshold"),
+		topK:              fs.Int("top-k", 100, "top K pairs"),
+		workers:           fs.Int("workers", 8, "GST worker concurrency"),
+		tokenizeWorkers:   fs.Int("tokenize-workers", 0, "tokenize workers (0=reuse workers)"),
+		ngramSize:         fs.Int("ngram-size", 5, "n-gram size"),
+		maxCandidatePairs: fs.Int("max-candidate-pairs", 50000, "max candidate pairs before GST"),
+		maxMatches:        fs.Int("max-matches", 0, "max match tiles (0=unlimited)"),
+		enableLSH:         fs.Bool("enable-lsh", true, "enable MinHash LSH"),
+		omitMatches:       fs.Bool("omit-matches", true, "omit match tiles in output"),
+	}
+}
+
+func (p *cliParams) toEngineOpt(batch bool) compare.EngineOptions {
+	tok := *p.tokenizeWorkers
+	if tok <= 0 {
+		tok = *p.workers
+	}
+	_ = batch
+	return compare.EngineOptions{
+		Language:          *p.lang,
+		MinMatch:          *p.minMatch,
+		Threshold:         *p.threshold,
+		TopK:              *p.topK,
+		MaxConcurrent:     *p.workers,
+		TokenizeWorkers:   tok,
+		NGramSize:         *p.ngramSize,
+		EnableLSH:         *p.enableLSH,
+		OmitMatches:       *p.omitMatches,
+		MaxCandidatePairs: *p.maxCandidatePairs,
+		MaxMatches:        *p.maxMatches,
+	}
 }
 
 func must(err error) {
@@ -182,7 +182,6 @@ func must(err error) {
 	}
 }
 
-// splitArgs 允许「文件在前、flag 在后」混排：抽出 -x/--x 及其值，其余当位置参数。
 func splitArgs(args []string) (flags, positionals []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -192,7 +191,6 @@ func splitArgs(args []string) (flags, positionals []string) {
 		}
 		if strings.HasPrefix(a, "-") {
 			flags = append(flags, a)
-			// 形如 --lang=java 已自带值；否则下一参数若非 flag 则视为值
 			if !strings.Contains(a, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				i++
 				flags = append(flags, args[i])

@@ -19,7 +19,7 @@ func NewGetJobLogic(ctx context.Context, svcCtx *svc.ServiceContext) *GetJobLogi
 	return &GetJobLogic{ctx: ctx, svcCtx: svcCtx}
 }
 
-// GetJob 查询异步任务。
+// GetJob 查询异步任务（含进度字段）。
 func (l *GetJobLogic) GetJob(req *types.JobGetReq) (*types.JobGetResp, error) {
 	if req == nil || req.Id == "" {
 		return nil, errorx.New(400, "缺少任务 id")
@@ -29,11 +29,16 @@ func (l *GetJobLogic) GetJob(req *types.JobGetReq) (*types.JobGetResp, error) {
 		return nil, errorx.New(404, "任务不存在")
 	}
 	resp := &types.JobGetResp{
-		Id:        j.ID,
-		Status:    j.Status,
-		Error:     j.Error,
-		CreatedAt: j.CreatedAt.Unix(),
-		UpdatedAt: j.UpdatedAt.Unix(),
+		Id:              j.ID,
+		Status:          j.Status,
+		Phase:           j.Phase,
+		SubmissionTotal: j.SubmissionTotal,
+		SubmissionDone:  j.SubmissionDone,
+		PairTotal:       j.PairTotal,
+		PairDone:        j.PairDone,
+		Error:           j.Error,
+		CreatedAt:       j.CreatedAt.Unix(),
+		UpdatedAt:       j.UpdatedAt.Unix(),
 	}
 	if j.Status == jobstore.StatusDone {
 		cr := logic.ToCompareResp(j.Result)

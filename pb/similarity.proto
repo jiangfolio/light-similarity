@@ -33,6 +33,13 @@ message CompareRequest {
   int32 min_match = 3;
   double threshold = 4;
   int32 top_k = 5;
+  int32 workers = 6;
+  int32 tokenize_workers = 7;
+  int32 ngram_size = 8;
+  int32 max_candidate_pairs = 9;
+  int32 max_matches = 10;
+  optional bool enable_lsh = 11;
+  optional bool omit_matches = 12;
 }
 
 message MatchSpan {
@@ -67,6 +74,14 @@ message SubmitRequest {
   int32 min_match = 3;
   double threshold = 4;
   int32 top_k = 5;
+  string source_dir = 6;
+  int32 workers = 7;
+  int32 tokenize_workers = 8;
+  int32 ngram_size = 9;
+  int32 max_candidate_pairs = 10;
+  int32 max_matches = 11;
+  optional bool enable_lsh = 12;
+  optional bool omit_matches = 13;
 }
 
 message SubmitReply {
@@ -86,4 +101,9 @@ message GetJobReply {
   string error = 5;
   int64 created_at = 6;
   int64 updated_at = 7;
+  string phase = 8;
+  int32 submission_total = 9;
+  int32 submission_done = 10;
+  int32 pair_total = 11;
+  int32 pair_done = 12;
 }

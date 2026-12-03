@@ -21,6 +21,7 @@ func RegisterHandlers(server *rest.Server, serverCtx *svc.ServiceContext) {
 		rest.WithMiddleware(serverCtx.AuthMiddleware,
 			rest.Route{Method: http.MethodPost, Path: "/api/v1/compare", Handler: compare.CompareHandler(serverCtx)},
 			rest.Route{Method: http.MethodPost, Path: "/api/v1/jobs", Handler: job.SubmitJobHandler(serverCtx)},
+			rest.Route{Method: http.MethodPost, Path: "/api/v1/jobs/upload", Handler: job.UploadJobHandler(serverCtx)},
 			rest.Route{Method: http.MethodGet, Path: "/api/v1/jobs/:id", Handler: job.GetJobHandler(serverCtx)},
 		),
 	)

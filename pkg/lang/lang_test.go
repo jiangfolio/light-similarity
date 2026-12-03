@@ -23,11 +23,11 @@ func TestRegistryResolve(t *testing.T) {
 func TestJavaIgnoresIdentifierNames(t *testing.T) {
 	r := lang.Default()
 	f, _ := r.Get("java")
-	a, err := f.Tokenize("a.java", []byte(`int foo = 1; if (foo > 0) { bar(foo); }`))
+	a, err := f.Tokenize("a.java", []byte(`class A { int foo(int n){ int s=0; if(n>0){s=s+n;} return s; } }`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := f.Tokenize("b.java", []byte(`int x = 1; if (x > 0) { baz(x); }`))
+	b, err := f.Tokenize("b.java", []byte(`class B { int bar(int m){ int t=0; if(m>0){t=t+m;} return t; } }`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestJavaIgnoresIdentifierNames(t *testing.T) {
 func TestCSkipsInclude(t *testing.T) {
 	r := lang.Default()
 	f, _ := r.Get("c")
-	toks, err := f.Tokenize("a.c", []byte("#include <stdio.h>\nint main() { return 0; }\n"))
+	toks, err := f.Tokenize("a.c", []byte("#include <stdio.h>\nint main(void) { return 0; }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,5 +50,17 @@ func TestCSkipsInclude(t *testing.T) {
 	}
 	if len(toks) < 3 {
 		t.Fatalf("expected tokens from main, got %v", toks)
+	}
+}
+
+func TestGoANTLR(t *testing.T) {
+	r := lang.Default()
+	f, _ := r.Get("go")
+	toks, err := f.Tokenize("a.go", []byte("package main\nfunc F(n int) int { if n > 0 { return n } return 0 }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(toks) < 5 {
+		t.Fatalf("too few tokens: %v", toks)
 	}
 }

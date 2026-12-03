@@ -17,7 +17,7 @@ type Options struct {
 }
 
 // Tokenize 结构词法分析：忽略空白/注释；标识符→IDENT；数字→NUM；字符串→STR；关键字映射为结构 token。
-// 这是 JPlag 式结构 tokenization 的可移植实现，各语言前端注入关键字表即可；完整 ANTLR 解析见 grammars/。
+// 各语言前端注入关键字表即可；完整 ANTLR 解析见 grammars/。
 func Tokenize(src []byte, opt Options) []tokenize.Token {
 	var out []tokenize.Token
 	i := 0

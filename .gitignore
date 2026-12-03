@@ -2,11 +2,22 @@
 *.exe
 *.out
 *.test
+!Dockerfile.test
+!**/Dockerfile.test
 coverage.out
+coverage.html
 .idea/
 .vscode/
+.cursor/
+*.log
+*.ws
+.DS_Store
+Thumbs.db
+
+# ANTLR / grammar 生成中间物（正式 parser 源码仍入库）
 grammars/tools/
 grammars/.tmp/
-**/parser/
+*.interp
+*.tokens
 *.pb.go.bak
-*.log
+stdin.c

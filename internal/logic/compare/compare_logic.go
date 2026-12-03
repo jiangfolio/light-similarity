@@ -29,8 +29,8 @@ func (l *CompareLogic) Compare(req *types.CompareReq) (*types.CompareResp, error
 			return nil, errorx.New(400, "每份提交需有 id 与 files")
 		}
 	}
-	// 2. 跑引擎
-	opt := l.svcCtx.EngineOpt(req.Language, req.MinMatch, req.Threshold, req.TopK)
+	// 2. 跑引擎（同步默认保留 matches）
+	opt := l.svcCtx.BuildEngineOpt(false, req.CompareParams)
 	res := l.svcCtx.Engine.Run(l.ctx, logic.ToSubmissionInputs(req.Submissions), opt)
 	return logic.ToCompareResp(res), nil
 }

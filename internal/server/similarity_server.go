@@ -31,10 +31,12 @@ func (s *SimilarityServer) Health(ctx context.Context, _ *pb.HealthRequest) (*pb
 
 func (s *SimilarityServer) Compare(ctx context.Context, in *pb.CompareRequest) (*pb.CompareReply, error) {
 	req := &types.CompareReq{
-		Language:    in.Language,
-		MinMatch:    int(in.MinMatch),
-		Threshold:   in.Threshold,
-		TopK:        int(in.TopK),
+		CompareParams: pbToCompareParams(
+			in.Language, in.MinMatch, in.Threshold, in.TopK,
+			in.Workers, in.TokenizeWorkers, in.NgramSize,
+			in.MaxCandidatePairs, in.MaxMatches,
+			in.EnableLsh, in.OmitMatches,
+		),
 		Submissions: pbSubsToTypes(in.Submissions),
 	}
 	resp, err := logiccompare.NewCompareLogic(ctx, s.svcCtx).Compare(req)
@@ -46,10 +48,13 @@ func (s *SimilarityServer) Compare(ctx context.Context, in *pb.CompareRequest) (
 
 func (s *SimilarityServer) Submit(ctx context.Context, in *pb.SubmitRequest) (*pb.SubmitReply, error) {
 	req := &types.JobSubmitReq{
-		Language:    in.Language,
-		MinMatch:    int(in.MinMatch),
-		Threshold:   in.Threshold,
-		TopK:        int(in.TopK),
+		CompareParams: pbToCompareParams(
+			in.Language, in.MinMatch, in.Threshold, in.TopK,
+			in.Workers, in.TokenizeWorkers, in.NgramSize,
+			in.MaxCandidatePairs, in.MaxMatches,
+			in.EnableLsh, in.OmitMatches,
+		),
+		SourceDir:   in.SourceDir,
 		Submissions: pbSubsToTypes(in.Submissions),
 	}
 	resp, err := logicjob.NewSubmitJobLogic(ctx, s.svcCtx).SubmitJob(req)
@@ -67,11 +72,36 @@ func (s *SimilarityServer) GetJob(ctx context.Context, in *pb.GetJobRequest) (*p
 	out := &pb.GetJobReply{
 		Id: resp.Id, Status: resp.Status, Error: resp.Error,
 		CreatedAt: resp.CreatedAt, UpdatedAt: resp.UpdatedAt,
+		Phase: resp.Phase,
+		SubmissionTotal: int32(resp.SubmissionTotal),
+		SubmissionDone:  int32(resp.SubmissionDone),
+		PairTotal:       int32(resp.PairTotal),
+		PairDone:        int32(resp.PairDone),
 	}
 	cr := typesToCompareReply(&types.CompareResp{Pairs: resp.Pairs, ParseErrors: resp.ParseErrors})
 	out.Pairs = cr.Pairs
 	out.ParseErrors = cr.ParseErrors
 	return out, nil
+}
+
+func pbToCompareParams(
+	lang string, minMatch int32, threshold float64, topK int32,
+	workers, tokWorkers, ngram, maxCand, maxMatches int32,
+	enableLSH, omitMatches *bool,
+) types.CompareParams {
+	return types.CompareParams{
+		Language:          lang,
+		MinMatch:          int(minMatch),
+		Threshold:         threshold,
+		TopK:              int(topK),
+		Workers:           int(workers),
+		TokenizeWorkers:   int(tokWorkers),
+		NGramSize:         int(ngram),
+		MaxCandidatePairs: int(maxCand),
+		MaxMatches:        int(maxMatches),
+		EnableLSH:         enableLSH,
+		OmitMatches:       omitMatches,
+	}
 }
 
 func pbSubsToTypes(subs []*pb.Submission) []types.SubmissionIn {

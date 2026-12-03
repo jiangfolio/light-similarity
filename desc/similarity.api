@@ -23,11 +23,18 @@ type SubmissionIn {
 }
 
 type CompareReq {
-	Language    string         `json:"language,optional"`
-	Submissions []SubmissionIn `json:"submissions"`
-	MinMatch    int            `json:"min_match,optional"`
-	Threshold   float64        `json:"threshold,optional"`
-	TopK        int            `json:"top_k,optional"`
+	Language          string         `json:"language,optional"`
+	Submissions       []SubmissionIn `json:"submissions"`
+	MinMatch          int            `json:"min_match,optional"`
+	Threshold         float64        `json:"threshold,optional"`
+	TopK              int            `json:"top_k,optional"`
+	Workers           int            `json:"workers,optional"`
+	TokenizeWorkers   int            `json:"tokenize_workers,optional"`
+	NGramSize         int            `json:"ngram_size,optional"`
+	MaxCandidatePairs int            `json:"max_candidate_pairs,optional"`
+	MaxMatches        int            `json:"max_matches,optional"`
+	EnableLSH         *bool          `json:"enable_lsh,optional"`
+	OmitMatches       *bool          `json:"omit_matches,optional"`
 }
 
 type MatchSpan {
@@ -57,11 +64,19 @@ type CompareResp {
 }
 
 type JobSubmitReq {
-	Language    string         `json:"language,optional"`
-	Submissions []SubmissionIn `json:"submissions"`
-	MinMatch    int            `json:"min_match,optional"`
-	Threshold   float64        `json:"threshold,optional"`
-	TopK        int            `json:"top_k,optional"`
+	Language          string         `json:"language,optional"`
+	Submissions       []SubmissionIn `json:"submissions,optional"`
+	SourceDir         string         `json:"source_dir,optional"`
+	MinMatch          int            `json:"min_match,optional"`
+	Threshold         float64        `json:"threshold,optional"`
+	TopK              int            `json:"top_k,optional"`
+	Workers           int            `json:"workers,optional"`
+	TokenizeWorkers   int            `json:"tokenize_workers,optional"`
+	NGramSize         int            `json:"ngram_size,optional"`
+	MaxCandidatePairs int            `json:"max_candidate_pairs,optional"`
+	MaxMatches        int            `json:"max_matches,optional"`
+	EnableLSH         *bool          `json:"enable_lsh,optional"`
+	OmitMatches       *bool          `json:"omit_matches,optional"`
 }
 
 type JobSubmitResp {
@@ -70,13 +85,18 @@ type JobSubmitResp {
 }
 
 type JobGetResp {
-	Id          string          `json:"id"`
-	Status      string          `json:"status"`
-	Pairs       []PairOut       `json:"pairs,optional"`
-	ParseErrors []ParseErrorOut `json:"parse_errors,optional"`
-	Error       string          `json:"error,optional"`
-	CreatedAt   int64           `json:"created_at"`
-	UpdatedAt   int64           `json:"updated_at"`
+	Id              string          `json:"id"`
+	Status          string          `json:"status"`
+	Phase           string          `json:"phase,optional"`
+	SubmissionTotal int             `json:"submission_total,optional"`
+	SubmissionDone  int             `json:"submission_done,optional"`
+	PairTotal       int             `json:"pair_total,optional"`
+	PairDone        int             `json:"pair_done,optional"`
+	Pairs           []PairOut       `json:"pairs,optional"`
+	ParseErrors     []ParseErrorOut `json:"parse_errors,optional"`
+	Error           string          `json:"error,optional"`
+	CreatedAt       int64           `json:"created_at"`
+	UpdatedAt       int64           `json:"updated_at"`
 }
 
 @server (
@@ -91,6 +111,9 @@ service similarity {
 
 	@handler SubmitJob
 	post /jobs (JobSubmitReq) returns (JobSubmitResp)
+
+	@handler UploadJob
+	post /jobs/upload returns (JobSubmitResp)
 
 	@handler GetJob
 	get /jobs/:id returns (JobGetResp)

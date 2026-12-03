@@ -40,7 +40,7 @@ func Fingerprints(tokens []tokenize.Token, n int) []uint64 {
 	return out
 }
 
-// PartialIndex SourcererCC 风格部分倒排：按指纹稀有度排序，只索引前缀部分。
+// PartialIndex 部分倒排：按指纹稀有度排序，只索引前缀部分。
 type PartialIndex struct {
 	NGram     int
 	PrefixLen int // 每文档取最稀有的前 K 个指纹入索引；0 表示用全部去重指纹的一半
