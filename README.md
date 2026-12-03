@@ -203,23 +203,23 @@ gRPC **无**该包络，直接返回 protobuf；错误用 gRPC status。
 
 流水线：ANTLR 结构 token → n-gram / 部分倒排剪枝 → GST+KR → 相似度与匹配片段。
 
-SourcererCC 风格前缀长度（对 bag 规模 $|b|$、阈值 $\theta$）：
+SourcererCC 风格前缀长度（对 bag 规模 `|b|`、阈值 θ）：
 
-$$
-\mathrm{prefix}(|b|,\theta)=|b|-\lceil\theta\cdot|b|\rceil+1
-$$
+```math
+\operatorname{prefix}(|b|, \theta) = |b| - \lceil \theta \cdot |b| \rceil + 1
+```
 
-Size filter（两侧指纹长度 $|A|$、$|B|$）：
+Size filter（两侧指纹长度 `|A|`、`|B|`）：
 
-$$
-\min(|A|,|B|)\ge\lceil\theta\cdot\max(|A|,|B|)\rceil
-$$
+```math
+\min(|A|, |B|) \ge \lceil \theta \cdot \max(|A|, |B|) \rceil
+```
 
-相似度（Dice；$\mathrm{cov}A$/$\mathrm{cov}B$ 为 GST 覆盖的 token 数）：
+相似度（Dice；`covA` / `covB` 为 GST 覆盖的 token 数）：
 
-$$
-\mathrm{sim}(A,B)=\frac{\mathrm{cov}A+\mathrm{cov}B}{|A|+|B|}
-$$
+```math
+\operatorname{sim}(A, B) = \frac{\mathrm{cov}A + \mathrm{cov}B}{|A| + |B|}
+```
 
 | 类型 | 说明 | 本引擎 |
 | --- | --- | --- |
