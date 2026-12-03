@@ -1,0 +1,46 @@
+Name: light-similarity
+Host: 0.0.0.0
+Port: 8890
+Timeout: 60000
+MaxBytes: 33554432
+
+Http:
+  Enabled: true
+Grpc:
+  Enabled: true
+
+RpcServerConf:
+  Name: light-similarity.rpc
+  ListenOn: 0.0.0.0:8891
+  Timeout: 60000
+  Prometheus:
+    Host: 0.0.0.0
+    Port: 9094
+    Path: /metrics
+
+Prometheus:
+  Host: 0.0.0.0
+  Port: 9093
+  Path: /metrics
+
+Compare:
+  MinMatch: 12
+  Threshold: 0.3
+  TopK: 100
+  MaxConcurrent: 8
+  EnableLSH: true
+  NGramSize: 5
+  MaxSourceBytes: 1048576
+  TaskTTLSeconds: 86400
+
+Auth:
+  Enabled: false
+  SkewSeconds: 300
+  AccessKeys:
+    - Id: demo
+      Secret: "change-me"
+
+Log:
+  ServiceName: light-similarity
+  Mode: console
+  Level: info

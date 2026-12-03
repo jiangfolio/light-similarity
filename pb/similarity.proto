@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package similarity;
+option go_package = "github.com/jiangbyte/light-similarity/pb";
+
+service Similarity {
+  rpc Health(HealthRequest) returns (HealthReply);
+  rpc Compare(CompareRequest) returns (CompareReply);
+  rpc Submit(SubmitRequest) returns (SubmitReply);
+  rpc GetJob(GetJobRequest) returns (GetJobReply);
+}
+
+message HealthRequest {}
+
+message HealthReply {
+  string status = 1;
+  repeated string languages = 2;
+}
+
+message FileContent {
+  string path = 1;
+  string content = 2;
+}
+
+message Submission {
+  string id = 1;
+  repeated FileContent files = 2;
+}
+
+message CompareRequest {
+  string language = 1;
+  repeated Submission submissions = 2;
+  int32 min_match = 3;
+  double threshold = 4;
+  int32 top_k = 5;
+}
+
+message MatchSpan {
+  int32 a_start = 1;
+  int32 a_end = 2;
+  int32 b_start = 3;
+  int32 b_end = 4;
+  int32 length = 5;
+}
+
+message PairResult {
+  string a = 1;
+  string b = 2;
+  double similarity = 3;
+  repeated MatchSpan matches = 4;
+}
+
+message ParseError {
+  string submission = 1;
+  string file = 2;
+  string error = 3;
+}
+
+message CompareReply {
+  repeated PairResult pairs = 1;
+  repeated ParseError parse_errors = 2;
+}
+
+message SubmitRequest {
+  string language = 1;
+  repeated Submission submissions = 2;
+  int32 min_match = 3;
+  double threshold = 4;
+  int32 top_k = 5;
+}
+
+message SubmitReply {
+  string id = 1;
+  string status = 2;
+}
+
+message GetJobRequest {
+  string id = 1;
+}
+
+message GetJobReply {
+  string id = 1;
+  string status = 2;
+  repeated PairResult pairs = 3;
+  repeated ParseError parse_errors = 4;
+  string error = 5;
+  int64 created_at = 6;
+  int64 updated_at = 7;
+}

@@ -1,0 +1,97 @@
+syntax = "v1"
+
+info (
+	title:   "light-similarity"
+	desc:    "代码相似度检测 API"
+	author:  "light-similarity"
+	version: "v1"
+)
+
+type HealthResp {
+	Status    string   `json:"status"`
+	Languages []string `json:"languages"`
+}
+
+type FileContent {
+	Path    string `json:"path,optional"`
+	Content string `json:"content"`
+}
+
+type SubmissionIn {
+	Id    string        `json:"id"`
+	Files []FileContent `json:"files"`
+}
+
+type CompareReq {
+	Language    string         `json:"language,optional"`
+	Submissions []SubmissionIn `json:"submissions"`
+	MinMatch    int            `json:"min_match,optional"`
+	Threshold   float64        `json:"threshold,optional"`
+	TopK        int            `json:"top_k,optional"`
+}
+
+type MatchSpan {
+	AStart int `json:"a_start"`
+	AEnd   int `json:"a_end"`
+	BStart int `json:"b_start"`
+	BEnd   int `json:"b_end"`
+	Length int `json:"length"`
+}
+
+type PairOut {
+	A          string      `json:"a"`
+	B          string      `json:"b"`
+	Similarity float64     `json:"similarity"`
+	Matches    []MatchSpan `json:"matches,optional"`
+}
+
+type ParseErrorOut {
+	Submission string `json:"submission"`
+	File       string `json:"file"`
+	Error      string `json:"error"`
+}
+
+type CompareResp {
+	Pairs       []PairOut       `json:"pairs"`
+	ParseErrors []ParseErrorOut `json:"parse_errors,optional"`
+}
+
+type JobSubmitReq {
+	Language    string         `json:"language,optional"`
+	Submissions []SubmissionIn `json:"submissions"`
+	MinMatch    int            `json:"min_match,optional"`
+	Threshold   float64        `json:"threshold,optional"`
+	TopK        int            `json:"top_k,optional"`
+}
+
+type JobSubmitResp {
+	Id     string `json:"id"`
+	Status string `json:"status"`
+}
+
+type JobGetResp {
+	Id          string          `json:"id"`
+	Status      string          `json:"status"`
+	Pairs       []PairOut       `json:"pairs,optional"`
+	ParseErrors []ParseErrorOut `json:"parse_errors,optional"`
+	Error       string          `json:"error,optional"`
+	CreatedAt   int64           `json:"created_at"`
+	UpdatedAt   int64           `json:"updated_at"`
+}
+
+@server (
+	prefix: /api/v1
+)
+service similarity {
+	@handler Health
+	get /health returns (HealthResp)
+
+	@handler Compare
+	post /compare (CompareReq) returns (CompareResp)
+
+	@handler SubmitJob
+	post /jobs (JobSubmitReq) returns (JobSubmitResp)
+
+	@handler GetJob
+	get /jobs/:id returns (JobGetResp)
+}

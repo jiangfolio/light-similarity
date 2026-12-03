@@ -1,0 +1,12 @@
+/bin/
+*.exe
+*.out
+*.test
+coverage.out
+.idea/
+.vscode/
+grammars/tools/
+grammars/.tmp/
+**/parser/
+*.pb.go.bak
+*.log
