@@ -120,7 +120,7 @@ message TaskResult { string task_id = 1; string state = 2; string error = 3; Com
 
 - 提交：发布 `TaskSubmit`（protobuf）到 `similarity.tasks.submit`；`task_id` 可空（节点生成并在结果回传），建议带 `Nats-Msg-Id` 做 JetStream 去重
 - 结果：订阅 `similarity.tasks.result`，按 `task_id` 匹配；`state` 为 `done`/`failed`
-- `CompareRequest` 输入二选一：内联 `submissions[]`（`id` + `files[]`，文件正文 `content` 直接内联），或 `source_dir`（相对 `Compare.SubmissionRoot`，源码预放到 NFS 共享目录，适合大语料）
+- `CompareRequest` 输入仅 `source_dir`：相对 `Compare.SubmissionRoot`，源码预放到 NFS 共享目录，消息体不内联文件正文
 - 结果明细落盘，`CompareResult` 只回摘要（`output_dir` / `pairs_file` / `manifest_file` 等相对 `OutputRoot`）
 
 客户端示例见 [`docs/protocol.md`](docs/protocol.md) §6。
@@ -176,7 +176,7 @@ NATS `CompareRequest` 与 CLI 均可覆盖；未传则用 `pkg/compare` 代码�
 | 段 | 说明 |
 | --- | --- |
 | `Http` / `Grpc` | 仅 health 的协议开关与端口 |
-| `Compare.*` | 服务端配额（`MaxSourceBytes` / `MaxSubmissions` / `MaxFilesPerSubmission` / `OutputRoot` / `TaskTTLSeconds`） |
+| `Compare.*` | `SubmissionRoot`（源码输入根，NFS 共享，必填）；服务端配额（`MaxSourceBytes` / `MaxSubmissions` / `MaxFilesPerSubmission`）；`OutputRoot` / `TaskTTLSeconds` |
 | `EtcdRegistry` | `Endpoints` / `Prefix`（默认 `/light-similarity/nodes`）/ `NodeID` / `AdvertiseHTTP|GRPC` / `LeaseTTLSeconds` |
 | `Nats` | `Url` / `SubmitStream` / `ResultStream` / `SubmitSubject` / `ResultSubject` / `Durable` / `Concurrency` / `AckWaitSeconds` / `MaxDeliver` |
 
@@ -184,11 +184,11 @@ NATS `CompareRequest` 与 CLI 均可覆盖；未传则用 `pkg/compare` 代码�
 
 ### NFS 共享（多节点）
 
-`TaskResult` 只回结果**摘要**（`output_dir` / `pairs_file` / `manifest_file` 等相对路径），明细文件在节点 `Compare.OutputRoot` 下。多节点部署时把 `OutputRoot` 指向 **NFS 挂载点**，即可跨节点共享结果明细；大语料输入同理，把 `SubmissionRoot` 指向 NFS、消息只传相对 `source_dir`：
+`TaskResult` 只回结果**摘要**（`output_dir` / `pairs_file` / `manifest_file` 等相对路径），明细文件在节点 `Compare.OutputRoot` 下。多节点部署时把 `OutputRoot` 指向 **NFS 挂载点**，即可跨节点共享结果明细；源码输入同样走 NFS：`SubmissionRoot` 必填并指向共享目录，消息只传相对 `source_dir`：
 
 ```yaml
 Compare:
-  SubmissionRoot: /mnt/similarity-nfs/submissions   # NFS 共享（大语料输入，消息传相对 source_dir）
+  SubmissionRoot: /mnt/similarity-nfs/submissions   # NFS 共享（必填，消息传相对 source_dir）
   OutputRoot: /mnt/similarity-nfs/outputs           # NFS 共享（结果明细）
 ```
 

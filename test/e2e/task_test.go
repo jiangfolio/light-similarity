@@ -298,15 +298,17 @@ func TestTaskCompare(t *testing.T) {
 	orig := read(t, testdata(t, "python", "orig", "a.py"))
 	clone := read(t, testdata(t, "python", "clone", "b.py"))
 
+	// 源码预放到 SubmissionRoot（NFS 挂载点），消息只传相对 source_dir。
+	dir := filepath.Join(submissionRoot, "e2e-compare")
+	writeFile(t, filepath.Join(dir, "alice", "a.py"), orig)
+	writeFile(t, filepath.Join(dir, "bob", "b.py"), clone)
+
 	submit := &pb.TaskSubmit{
 		TaskId: "e2e-task-1",
 		Request: &pb.CompareRequest{
-			Language: "python",
-			Submissions: []*pb.Submission{
-				{Id: "orig", Files: []*pb.FileContent{{Path: "a.py", Content: string(orig)}}},
-				{Id: "clone", Files: []*pb.FileContent{{Path: "b.py", Content: string(clone)}}},
-			},
-			MinMatch: 8, Threshold: 0.2, TopK: 5,
+			Language:  "python",
+			SourceDir: "e2e-compare",
+			MinMatch:  8, Threshold: 0.2, TopK: 5,
 		},
 	}
 
@@ -338,12 +340,15 @@ func TestTaskCompare(t *testing.T) {
 }
 
 func TestTaskFailed(t *testing.T) {
+	// 只放一份提交，触发 ingest 的「至少两份」失败。
+	dir := filepath.Join(submissionRoot, "e2e-fail")
+	writeFile(t, filepath.Join(dir, "only-one", "a.py"), []byte("x = 1\n"))
+
 	submit := &pb.TaskSubmit{
 		TaskId: "e2e-task-fail",
 		Request: &pb.CompareRequest{
-			Submissions: []*pb.Submission{
-				{Id: "only-one", Files: []*pb.FileContent{{Path: "a.py", Content: "x = 1\n"}}},
-			},
+			Language:  "python",
+			SourceDir: "e2e-fail",
 		},
 	}
 
@@ -370,15 +375,17 @@ func TestTaskBadMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// 源码预放到 SubmissionRoot，消息只传相对 source_dir。
+	dir := filepath.Join(submissionRoot, "e2e-bad-msg")
+	writeFile(t, filepath.Join(dir, "a", "a.go"), orig)
+	writeFile(t, filepath.Join(dir, "b", "b.go"), clone)
+
 	submit := &pb.TaskSubmit{
 		TaskId: "e2e-task-after-bad",
 		Request: &pb.CompareRequest{
-			Language: "go",
-			Submissions: []*pb.Submission{
-				{Id: "a", Files: []*pb.FileContent{{Path: "a.go", Content: string(orig)}}},
-				{Id: "b", Files: []*pb.FileContent{{Path: "b.go", Content: string(clone)}}},
-			},
-			MinMatch: 6, Threshold: 0.2, TopK: 5,
+			Language:  "go",
+			SourceDir: "e2e-bad-msg",
+			MinMatch:  6, Threshold: 0.2, TopK: 5,
 		},
 	}
 	publish(t, js, submit)

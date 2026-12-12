@@ -95,15 +95,6 @@ func (s *ServiceContext) RunCompare(ctx context.Context, taskID string, in *pb.C
 	if err != nil {
 		return nil, err
 	}
-	// 服务端配额：提交数 / 单提交文件数（source_dir 由 ingest 已限，这里兜底内联）
-	if s.Config.Compare.MaxSubmissions > 0 && len(inputs) > s.Config.Compare.MaxSubmissions {
-		return nil, fmt.Errorf("提交数超限: %d > %d", len(inputs), s.Config.Compare.MaxSubmissions)
-	}
-	for _, sub := range inputs {
-		if s.Config.Compare.MaxFilesPerSubmission > 0 && len(sub.Files) > s.Config.Compare.MaxFilesPerSubmission {
-			return nil, fmt.Errorf("提交 %s 文件数超限", sub.ID)
-		}
-	}
 	opt := s.BuildEngineOpt(true, params)
 	res := s.Engine.Run(ctx, inputs, opt)
 	sum, err := s.Results.Persist(taskID, res, opt)
@@ -113,25 +104,25 @@ func (s *ServiceContext) RunCompare(ctx context.Context, taskID string, in *pb.C
 	return logic.ToPBCompareResult(sum), nil
 }
 
-// resolveInputs 解析输入来源：source_dir（相对 SubmissionRoot，NFS 共享）优先，否则内联 submissions。
+// resolveInputs 解析输入来源：只接受 source_dir（相对 SubmissionRoot，NFS 共享）。
 func (s *ServiceContext) resolveInputs(in *pb.CompareRequest) ([]compare.SubmissionInput, error) {
 	sourceDir := strings.TrimSpace(in.SourceDir)
-	if sourceDir != "" {
-		root := strings.TrimSpace(s.Config.Compare.SubmissionRoot)
-		if root == "" {
-			return nil, fmt.Errorf("未配置 Compare.SubmissionRoot，无法使用 source_dir")
-		}
-		abs, err := ingest.ResolveUnderRoot(root, sourceDir)
-		if err != nil {
-			return nil, fmt.Errorf("非法 source_dir: %w", err)
-		}
-		inputs, err := ingest.LoadDir(abs, s.IngestOpt(in.Language))
-		if err != nil {
-			return nil, err
-		}
-		return inputs, nil
+	if sourceDir == "" {
+		return nil, fmt.Errorf("缺少 source_dir（协议已取消内联 submissions，源码须预放到 Compare.SubmissionRoot）")
 	}
-	return logic.InlineSubmissions(in)
+	root := strings.TrimSpace(s.Config.Compare.SubmissionRoot)
+	if root == "" {
+		return nil, fmt.Errorf("未配置 Compare.SubmissionRoot，无法使用 source_dir")
+	}
+	abs, err := ingest.ResolveUnderRoot(root, sourceDir)
+	if err != nil {
+		return nil, fmt.Errorf("非法 source_dir: %w", err)
+	}
+	inputs, err := ingest.LoadDir(abs, s.IngestOpt(in.Language))
+	if err != nil {
+		return nil, err
+	}
+	return inputs, nil
 }
 
 // IngestOpt 从配置生成摄入限制。

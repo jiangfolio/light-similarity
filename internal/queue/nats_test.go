@@ -167,9 +167,7 @@ func TestWorkerSubmitResult(t *testing.T) {
 	defer resSub.Unsubscribe()
 
 	// task_id 留空：节点应生成并在结果回传。
-	submit := &pb.TaskSubmit{Request: &pb.CompareRequest{
-		Submissions: []*pb.Submission{{Id: "a"}, {Id: "b"}},
-	}}
+	submit := &pb.TaskSubmit{Request: &pb.CompareRequest{SourceDir: "smoke"}}
 	data, _ := proto.Marshal(submit)
 	if _, err := js.Publish(cfg.SubmitSubject, data); err != nil {
 		t.Fatal(err)
@@ -274,9 +272,7 @@ func TestWorkerBadMessage(t *testing.T) {
 	if _, err := js.Publish(cfg.SubmitSubject, []byte("not-a-protobuf")); err != nil {
 		t.Fatal(err)
 	}
-	submit := &pb.TaskSubmit{Request: &pb.CompareRequest{
-		Submissions: []*pb.Submission{{Id: "a"}, {Id: "b"}},
-	}}
+	submit := &pb.TaskSubmit{Request: &pb.CompareRequest{SourceDir: "smoke"}}
 	data, _ := proto.Marshal(submit)
 	if _, err := js.Publish(cfg.SubmitSubject, data); err != nil {
 		t.Fatal(err)

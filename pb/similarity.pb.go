@@ -109,115 +109,10 @@ func (x *HealthReply) GetLanguages() []string {
 	return nil
 }
 
-type FileContent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Content       string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FileContent) Reset() {
-	*x = FileContent{}
-	mi := &file_similarity_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FileContent) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FileContent) ProtoMessage() {}
-
-func (x *FileContent) ProtoReflect() protoreflect.Message {
-	mi := &file_similarity_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FileContent.ProtoReflect.Descriptor instead.
-func (*FileContent) Descriptor() ([]byte, []int) {
-	return file_similarity_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *FileContent) GetPath() string {
-	if x != nil {
-		return x.Path
-	}
-	return ""
-}
-
-func (x *FileContent) GetContent() string {
-	if x != nil {
-		return x.Content
-	}
-	return ""
-}
-
-type Submission struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Files         []*FileContent         `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Submission) Reset() {
-	*x = Submission{}
-	mi := &file_similarity_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Submission) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Submission) ProtoMessage() {}
-
-func (x *Submission) ProtoReflect() protoreflect.Message {
-	mi := &file_similarity_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Submission.ProtoReflect.Descriptor instead.
-func (*Submission) Descriptor() ([]byte, []int) {
-	return file_similarity_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *Submission) GetId() string {
-	if x != nil {
-		return x.Id
-	}
-	return ""
-}
-
-func (x *Submission) GetFiles() []*FileContent {
-	if x != nil {
-		return x.Files
-	}
-	return nil
-}
-
 // 执行契约（NATS 请求，字段号保持不变）。
 type CompareRequest struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Language          string                 `protobuf:"bytes,1,opt,name=language,proto3" json:"language,omitempty"`
-	Submissions       []*Submission          `protobuf:"bytes,2,rep,name=submissions,proto3" json:"submissions,omitempty"`
 	MinMatch          int32                  `protobuf:"varint,3,opt,name=min_match,json=minMatch,proto3" json:"min_match,omitempty"`
 	Threshold         float64                `protobuf:"fixed64,4,opt,name=threshold,proto3" json:"threshold,omitempty"`
 	TopK              int32                  `protobuf:"varint,5,opt,name=top_k,json=topK,proto3" json:"top_k,omitempty"`
@@ -228,14 +123,14 @@ type CompareRequest struct {
 	MaxMatches        int32                  `protobuf:"varint,10,opt,name=max_matches,json=maxMatches,proto3" json:"max_matches,omitempty"`
 	EnableLsh         *bool                  `protobuf:"varint,11,opt,name=enable_lsh,json=enableLsh,proto3,oneof" json:"enable_lsh,omitempty"`
 	OmitMatches       *bool                  `protobuf:"varint,12,opt,name=omit_matches,json=omitMatches,proto3,oneof" json:"omit_matches,omitempty"`
-	SourceDir         string                 `protobuf:"bytes,13,opt,name=source_dir,json=sourceDir,proto3" json:"source_dir,omitempty"` // 相对 Compare.SubmissionRoot（NFS 共享）；与 submissions 二选一，非空时优先
+	SourceDir         string                 `protobuf:"bytes,13,opt,name=source_dir,json=sourceDir,proto3" json:"source_dir,omitempty"` // 相对 Compare.SubmissionRoot（NFS 共享）；唯一输入来源，必填
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
 
 func (x *CompareRequest) Reset() {
 	*x = CompareRequest{}
-	mi := &file_similarity_proto_msgTypes[4]
+	mi := &file_similarity_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -247,7 +142,7 @@ func (x *CompareRequest) String() string {
 func (*CompareRequest) ProtoMessage() {}
 
 func (x *CompareRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_similarity_proto_msgTypes[4]
+	mi := &file_similarity_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -260,7 +155,7 @@ func (x *CompareRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompareRequest.ProtoReflect.Descriptor instead.
 func (*CompareRequest) Descriptor() ([]byte, []int) {
-	return file_similarity_proto_rawDescGZIP(), []int{4}
+	return file_similarity_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *CompareRequest) GetLanguage() string {
@@ -268,13 +163,6 @@ func (x *CompareRequest) GetLanguage() string {
 		return x.Language
 	}
 	return ""
-}
-
-func (x *CompareRequest) GetSubmissions() []*Submission {
-	if x != nil {
-		return x.Submissions
-	}
-	return nil
 }
 
 func (x *CompareRequest) GetMinMatch() int32 {
@@ -371,7 +259,7 @@ type CompareResult struct {
 
 func (x *CompareResult) Reset() {
 	*x = CompareResult{}
-	mi := &file_similarity_proto_msgTypes[5]
+	mi := &file_similarity_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -383,7 +271,7 @@ func (x *CompareResult) String() string {
 func (*CompareResult) ProtoMessage() {}
 
 func (x *CompareResult) ProtoReflect() protoreflect.Message {
-	mi := &file_similarity_proto_msgTypes[5]
+	mi := &file_similarity_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -396,7 +284,7 @@ func (x *CompareResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompareResult.ProtoReflect.Descriptor instead.
 func (*CompareResult) Descriptor() ([]byte, []int) {
-	return file_similarity_proto_rawDescGZIP(), []int{5}
+	return file_similarity_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CompareResult) GetRunId() string {
@@ -466,7 +354,7 @@ type TaskSubmit struct {
 
 func (x *TaskSubmit) Reset() {
 	*x = TaskSubmit{}
-	mi := &file_similarity_proto_msgTypes[6]
+	mi := &file_similarity_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -478,7 +366,7 @@ func (x *TaskSubmit) String() string {
 func (*TaskSubmit) ProtoMessage() {}
 
 func (x *TaskSubmit) ProtoReflect() protoreflect.Message {
-	mi := &file_similarity_proto_msgTypes[6]
+	mi := &file_similarity_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -491,7 +379,7 @@ func (x *TaskSubmit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskSubmit.ProtoReflect.Descriptor instead.
 func (*TaskSubmit) Descriptor() ([]byte, []int) {
-	return file_similarity_proto_rawDescGZIP(), []int{6}
+	return file_similarity_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *TaskSubmit) GetTaskId() string {
@@ -521,7 +409,7 @@ type TaskResult struct {
 
 func (x *TaskResult) Reset() {
 	*x = TaskResult{}
-	mi := &file_similarity_proto_msgTypes[7]
+	mi := &file_similarity_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -533,7 +421,7 @@ func (x *TaskResult) String() string {
 func (*TaskResult) ProtoMessage() {}
 
 func (x *TaskResult) ProtoReflect() protoreflect.Message {
-	mi := &file_similarity_proto_msgTypes[7]
+	mi := &file_similarity_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -546,7 +434,7 @@ func (x *TaskResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskResult.ProtoReflect.Descriptor instead.
 func (*TaskResult) Descriptor() ([]byte, []int) {
-	return file_similarity_proto_rawDescGZIP(), []int{7}
+	return file_similarity_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *TaskResult) GetTaskId() string {
@@ -586,17 +474,9 @@ const file_similarity_proto_rawDesc = "" +
 	"\rHealthRequest\"C\n" +
 	"\vHealthReply\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x1c\n" +
-	"\tlanguages\x18\x02 \x03(\tR\tlanguages\";\n" +
-	"\vFileContent\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
-	"\acontent\x18\x02 \x01(\tR\acontent\"K\n" +
-	"\n" +
-	"Submission\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12-\n" +
-	"\x05files\x18\x02 \x03(\v2\x17.similarity.FileContentR\x05files\"\xf6\x03\n" +
+	"\tlanguages\x18\x02 \x03(\tR\tlanguages\"\xc2\x03\n" +
 	"\x0eCompareRequest\x12\x1a\n" +
-	"\blanguage\x18\x01 \x01(\tR\blanguage\x128\n" +
-	"\vsubmissions\x18\x02 \x03(\v2\x16.similarity.SubmissionR\vsubmissions\x12\x1b\n" +
+	"\blanguage\x18\x01 \x01(\tR\blanguage\x12\x1b\n" +
 	"\tmin_match\x18\x03 \x01(\x05R\bminMatch\x12\x1c\n" +
 	"\tthreshold\x18\x04 \x01(\x01R\tthreshold\x12\x13\n" +
 	"\x05top_k\x18\x05 \x01(\x05R\x04topK\x12\x18\n" +
@@ -614,7 +494,7 @@ const file_similarity_proto_rawDesc = "" +
 	"\n" +
 	"source_dir\x18\r \x01(\tR\tsourceDirB\r\n" +
 	"\v_enable_lshB\x0f\n" +
-	"\r_omit_matches\"\xa7\x02\n" +
+	"\r_omit_matchesJ\x04\b\x02\x10\x03\"\xa7\x02\n" +
 	"\rCompareResult\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
 	"\n" +
@@ -653,29 +533,25 @@ func file_similarity_proto_rawDescGZIP() []byte {
 	return file_similarity_proto_rawDescData
 }
 
-var file_similarity_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_similarity_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_similarity_proto_goTypes = []any{
 	(*HealthRequest)(nil),  // 0: similarity.HealthRequest
 	(*HealthReply)(nil),    // 1: similarity.HealthReply
-	(*FileContent)(nil),    // 2: similarity.FileContent
-	(*Submission)(nil),     // 3: similarity.Submission
-	(*CompareRequest)(nil), // 4: similarity.CompareRequest
-	(*CompareResult)(nil),  // 5: similarity.CompareResult
-	(*TaskSubmit)(nil),     // 6: similarity.TaskSubmit
-	(*TaskResult)(nil),     // 7: similarity.TaskResult
+	(*CompareRequest)(nil), // 2: similarity.CompareRequest
+	(*CompareResult)(nil),  // 3: similarity.CompareResult
+	(*TaskSubmit)(nil),     // 4: similarity.TaskSubmit
+	(*TaskResult)(nil),     // 5: similarity.TaskResult
 }
 var file_similarity_proto_depIdxs = []int32{
-	2, // 0: similarity.Submission.files:type_name -> similarity.FileContent
-	3, // 1: similarity.CompareRequest.submissions:type_name -> similarity.Submission
-	4, // 2: similarity.TaskSubmit.request:type_name -> similarity.CompareRequest
-	5, // 3: similarity.TaskResult.result:type_name -> similarity.CompareResult
-	0, // 4: similarity.Similarity.Health:input_type -> similarity.HealthRequest
-	1, // 5: similarity.Similarity.Health:output_type -> similarity.HealthReply
-	5, // [5:6] is the sub-list for method output_type
-	4, // [4:5] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	2, // 0: similarity.TaskSubmit.request:type_name -> similarity.CompareRequest
+	3, // 1: similarity.TaskResult.result:type_name -> similarity.CompareResult
+	0, // 2: similarity.Similarity.Health:input_type -> similarity.HealthRequest
+	1, // 3: similarity.Similarity.Health:output_type -> similarity.HealthReply
+	3, // [3:4] is the sub-list for method output_type
+	2, // [2:3] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_similarity_proto_init() }
@@ -683,14 +559,14 @@ func file_similarity_proto_init() {
 	if File_similarity_proto != nil {
 		return
 	}
-	file_similarity_proto_msgTypes[4].OneofWrappers = []any{}
+	file_similarity_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_similarity_proto_rawDesc), len(file_similarity_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

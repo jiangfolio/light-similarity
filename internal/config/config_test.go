@@ -4,7 +4,10 @@ import "testing"
 
 func validConfig() Config {
 	return Config{
-		Compare: CompareConf{TaskTTLSeconds: 604800},
+		Compare: CompareConf{
+			TaskTTLSeconds: 604800,
+			SubmissionRoot: "/mnt/similarity-nfs/submissions",
+		},
 		EtcdRegistry: EtcdConf{
 			Endpoints: []string{"127.0.0.1:2379"},
 		},

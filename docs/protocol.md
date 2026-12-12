@@ -28,12 +28,9 @@
 ## 3. 消息定义（protobuf，二进制编码）
 
 ```proto
-message FileContent { string path = 1; string content = 2; }
-message Submission  { string id = 1; repeated FileContent files = 2; }
-
 message CompareRequest {
+  reserved 2; // 原内联 submissions，已移除（输入统一走 source_dir）
   string language = 1;
-  repeated Submission submissions = 2;
   int32 min_match = 3;
   double threshold = 4;
   int32 top_k = 5;
@@ -44,7 +41,7 @@ message CompareRequest {
   int32 max_matches = 10;
   optional bool enable_lsh = 11;
   optional bool omit_matches = 12;
-  string source_dir = 13; // 相对 Compare.SubmissionRoot（NFS 共享）；与 submissions 二选一，非空时优先
+  string source_dir = 13; // 相对 Compare.SubmissionRoot（NFS 共享）；唯一输入来源，必填
 }
 
 message CompareResult {
@@ -70,7 +67,7 @@ message TaskResult { string task_id = 1; string state = 2; string error = 3; Com
 |---|---|
 | `TaskSubmit` protobuf 解码失败 | `Term`（永久丢弃）|
 | 运行+落盘成功、结果已发布 | `Ack` |
-| 运行失败（`<2` 提交、缺 id/files、配额超限、落盘失败、panic）| 发布 `TaskResult{state=failed,error}` 后 `Ack` |
+| 运行失败（缺 `source_dir`、`<2` 提交、配额超限、落盘失败、panic）| 发布 `TaskResult{state=failed,error}` 后 `Ack` |
 | 结果发布失败 | `Nak`（重投，可能重复执行）|
 
 - `state="done"` + `result`：引擎跑完且已落盘；`state="failed"` + `error`：终态失败，`result` 为空。
@@ -103,7 +100,7 @@ Compare:
   OutputRoot: /mnt/similarity-nfs/outputs   # NFS 共享
 ```
 
-**大语料输入**同理：`Compare.SubmissionRoot` 指向 NFS 共享目录，请求只传相对 `source_dir`（如 `contest-a/p100`），worker 从 `<SubmissionRoot>/<source_dir>` 读源码，消息体不内联大文件。`source_dir` 非空时优先于内联 `submissions`。
+**源码输入**一律走 NFS：`Compare.SubmissionRoot` 指向共享目录（必填），请求只传相对 `source_dir`（如 `contest-a/p100`），worker 从 `<SubmissionRoot>/<source_dir>` 读源码，消息体不内联任何文件正文。
 
 运行示例（把宿主 NFS 挂载点透传给容器）：
 
@@ -125,14 +122,11 @@ js, _ := nc.JetStream()
 // 1) 先订阅结果
 sub, _ := nc.SubscribeSync("similarity.tasks.result")
 
-// 2) 发布任务（两份内联提交）
+// 2) 发布任务（源码预放到 <SubmissionRoot>/demo-a，消息只传相对目录）
 submit := &pb.TaskSubmit{
     TaskId: "biz-task-1001",
     Request: &pb.CompareRequest{
-        Submissions: []*pb.Submission{
-            {Id: "a", Files: []*pb.FileContent{{Path: "a.py", Content: "def f():\n  return 1\n"}}},
-            {Id: "b", Files: []*pb.FileContent{{Path: "b.py", Content: "def g():\n  return 1\n"}}},
-        },
+        SourceDir: "demo-a",
         Threshold: 0.3,
     },
 }
@@ -161,3 +155,4 @@ proto.Unmarshal(msg.Data, &res)
 ## 9. 版本
 
 - 协议版本随 `pb/similarity.proto` 演进；`CompareRequest` 字段号保持稳定，只增不改。
+- 破坏性变更：已移除内联输入 `submissions`（原 field 2，现 `reserved`）；输入统一走 `source_dir`（NFS），消息体不再携带文件正文。

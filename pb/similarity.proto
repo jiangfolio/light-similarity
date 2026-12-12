@@ -15,20 +15,11 @@ message HealthReply {
   repeated string languages = 2;
 }
 
-message FileContent {
-  string path = 1;
-  string content = 2;
-}
-
-message Submission {
-  string id = 1;
-  repeated FileContent files = 2;
-}
-
 // 执行契约（NATS 请求，字段号保持不变）。
 message CompareRequest {
+  // 破坏性变更：内联 submissions（field 2）已移除，输入统一走 source_dir（NFS）。
+  reserved 2;
   string language = 1;
-  repeated Submission submissions = 2;
   int32 min_match = 3;
   double threshold = 4;
   int32 top_k = 5;
@@ -39,7 +30,7 @@ message CompareRequest {
   int32 max_matches = 10;
   optional bool enable_lsh = 11;
   optional bool omit_matches = 12;
-  string source_dir = 13; // 相对 Compare.SubmissionRoot（NFS 共享）；与 submissions 二选一，非空时优先
+  string source_dir = 13; // 相对 Compare.SubmissionRoot（NFS 共享）；唯一输入来源，必填
 }
 
 // 结果摘要（对齐 resultfile.Summary）。
