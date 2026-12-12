@@ -31,7 +31,8 @@ type CompareConf struct {
 	MaxArchiveBytes       int    `json:",default=67108864"` // 归档输入仅 CLI 使用
 	MaxSubmissions        int    `json:",default=5000"`
 	MaxFilesPerSubmission int    `json:",default=64"`
-	OutputRoot            string `json:",optional"`       // 结果落盘根；空则 outputs
+	SubmissionRoot        string `json:",optional"`       // 源码输入根（NFS 挂载点）；空则仅内联 submissions
+	OutputRoot            string `json:",optional"`       // 结果落盘根；空则 outputs；共享部署指向 NFS
 	TaskTTLSeconds        int    `json:",default=604800"` // 7d
 }
 

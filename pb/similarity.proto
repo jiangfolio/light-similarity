@@ -39,6 +39,7 @@ message CompareRequest {
   int32 max_matches = 10;
   optional bool enable_lsh = 11;
   optional bool omit_matches = 12;
+  string source_dir = 13; // 相对 Compare.SubmissionRoot（NFS 共享）；与 submissions 二选一，非空时优先
 }
 
 // 结果摘要（对齐 resultfile.Summary）。

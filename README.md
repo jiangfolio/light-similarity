@@ -120,7 +120,7 @@ message TaskResult { string task_id = 1; string state = 2; string error = 3; Com
 
 - 提交：发布 `TaskSubmit`（protobuf）到 `similarity.tasks.submit`；`task_id` 可空（节点生成并在结果回传），建议带 `Nats-Msg-Id` 做 JetStream 去重
 - 结果：订阅 `similarity.tasks.result`，按 `task_id` 匹配；`state` 为 `done`/`failed`
-- `CompareRequest` 内联 `submissions[]`（`id` + `files[]`，文件正文 `content` 直接内联）；不再支持 `source_dir` / 压缩包上传（CLI 仍支持）
+- `CompareRequest` 输入二选一：内联 `submissions[]`（`id` + `files[]`，文件正文 `content` 直接内联），或 `source_dir`（相对 `Compare.SubmissionRoot`，源码预放到 NFS 共享目录，适合大语料）
 - 结果明细落盘，`CompareResult` 只回摘要（`output_dir` / `pairs_file` / `manifest_file` 等相对 `OutputRoot`）
 
 客户端示例见 [`docs/protocol.md`](docs/protocol.md) §6。
@@ -182,17 +182,45 @@ NATS `CompareRequest` 与 CLI 均可覆盖；未传则用 `pkg/compare` 代码�
 
 > etcd 与 NATS 为必须接入项，启动时校验；`Nats.Concurrency` 为 0 时取 `compare.DefaultMaxConcurrent`（8）作为 `MaxAckPending`。
 
-## Docker
+### NFS 共享（多节点）
 
-仓库：`registry.cn-beijing.aliyuncs.com/jiangbytecr/light-similarity`。
+`TaskResult` 只回结果**摘要**（`output_dir` / `pairs_file` / `manifest_file` 等相对路径），明细文件在节点 `Compare.OutputRoot` 下。多节点部署时把 `OutputRoot` 指向 **NFS 挂载点**，即可跨节点共享结果明细；大语料输入同理，把 `SubmissionRoot` 指向 NFS、消息只传相对 `source_dir`：
+
+```yaml
+Compare:
+  SubmissionRoot: /mnt/similarity-nfs/submissions   # NFS 共享（大语料输入，消息传相对 source_dir）
+  OutputRoot: /mnt/similarity-nfs/outputs           # NFS 共享（结果明细）
+```
 
 ```bash
-IMG=registry.cn-beijing.aliyuncs.com/jiangbytecr/light-similarity:latest
-docker pull "$IMG"
-docker run --rm -p 8890:8890 -p 8891:8891 \
-  -e SIMILARITY_NATS_URL=nats://host:4222 \
-  -e SIMILARITY_ETCD_ENDPOINTS=host:2379 \
-  "$IMG"
+docker run --rm \
+  -v /mnt/similarity-nfs:/mnt/similarity-nfs \
+  -p 8890:8890 -p 8891:8891 \
+  light-similarity:latest
+```
+
+单节点无需 NFS：`OutputRoot` 用本地路径（默认 `outputs`）。NFS 由平台/运维挂载，应用只写挂载路径，不负责搭建 NFS。
+
+## Docker
+
+镜像仓库：`registry.cn-beijing.aliyuncs.com/jiangbytecr/light-similarity`。
+
+拉取（指定版本，或 `latest`）：
+
+```bash
+docker pull registry.cn-beijing.aliyuncs.com/jiangbytecr/light-similarity:v0.3.0
+docker pull registry.cn-beijing.aliyuncs.com/jiangbytecr/light-similarity:latest
+```
+
+运行（挂载自己的配置 + NFS；NATS/etcd 为外部依赖）：
+
+```bash
+docker run --rm \
+  -v /path/to/similarity.yaml:/etc/light-similarity/similarity.yaml:ro \
+  -v /mnt/similarity-nfs:/mnt/similarity-nfs \
+  -p 8890:8890 -p 8891:8891 \
+  registry.cn-beijing.aliyuncs.com/jiangbytecr/light-similarity:v0.3.0
+
 curl -s localhost:8890/api/v1/health
 ```
 
@@ -201,16 +229,7 @@ curl -s localhost:8890/api/v1/health
 | `8890` | HTTP health |
 | `8891` | gRPC health |
 
-NATS 与 etcd 为外部依赖，需通过配置或环境变量注入。
-
-### 自行构建 / 推送
-
-```bash
-make docker-build
-make docker-push                 # 需先 docker login registry.cn-beijing.aliyuncs.com
-make docker-build IMAGE_TAG=v0.2.0
-make docker-push  IMAGE_TAG=v0.2.0
-```
+配置里填好 `Nats.Url`、`EtcdRegistry.Endpoints`，以及多节点场景的 `SubmissionRoot`/`OutputRoot`（指向 NFS 挂载点）。镜像内置默认配置在 `/etc/light-similarity/similarity.yaml`，通常用 `-v` 挂载自己的配置覆盖。
 
 ## 算法与论文
 

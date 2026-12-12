@@ -30,10 +30,11 @@ const (
 )
 
 var (
-	natsURL       string
-	etcdClientURL string
-	outputRoot    string
-	serverCmd     *exec.Cmd
+	natsURL        string
+	etcdClientURL  string
+	outputRoot     string
+	submissionRoot string
+	serverCmd      *exec.Cmd
 )
 
 func testdata(t *testing.T, elems ...string) string {
@@ -141,6 +142,7 @@ func TestMain(m *testing.M) {
 	httpPort := freePort()
 	grpcPort := freePort()
 	outputRoot = mustTempDir("out")
+	submissionRoot = mustTempDir("submissions")
 	httpURL := fmt.Sprintf("http://127.0.0.1:%d", httpPort)
 
 	cfgPath := writeConfig(httpPort, grpcPort)
@@ -188,6 +190,7 @@ RpcServerConf:
   Name: light-similarity.rpc
   ListenOn: 127.0.0.1:%d
 Compare:
+  SubmissionRoot: %q
   OutputRoot: %q
   TaskTTLSeconds: 604800
 EtcdRegistry:
@@ -204,7 +207,7 @@ Nats:
 Log:
   Mode: console
   Level: error
-`, httpPort, grpcPort, outputRoot, etcdClientURL, etcdPrefix, natsURL, submitStream, submitSubject, resultSubject)
+`, httpPort, grpcPort, submissionRoot, outputRoot, etcdClientURL, etcdPrefix, natsURL, submitStream, submitSubject, resultSubject)
 
 	path := filepath.Join(mustTempDir("cfg"), "similarity.yaml")
 	if err := os.WriteFile(path, []byte(cfg), 0o644); err != nil {
@@ -428,5 +431,51 @@ func TestEtcdRegistration(t *testing.T) {
 	}
 	if node.NodeID == "" || !node.Healthy || len(node.Capabilities) == 0 {
 		t.Fatalf("node info unexpected: %+v", node)
+	}
+}
+
+func writeFile(t *testing.T, path string, content []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestTaskSourceDir 覆盖 source_dir 输入：源码预放到 SubmissionRoot（NFS 挂载点），消息只传相对目录。
+func TestTaskSourceDir(t *testing.T) {
+	orig := read(t, testdata(t, "go", "orig", "a.go"))
+	clone := read(t, testdata(t, "go", "clone", "b.go"))
+
+	dir := filepath.Join(submissionRoot, "smoke")
+	writeFile(t, filepath.Join(dir, "alice", "main.go"), orig)
+	writeFile(t, filepath.Join(dir, "bob", "main.go"), clone)
+
+	submit := &pb.TaskSubmit{
+		TaskId: "e2e-source-dir",
+		Request: &pb.CompareRequest{
+			Language:  "go",
+			SourceDir: "smoke",
+			MinMatch:  6, Threshold: 0.2, TopK: 5,
+		},
+	}
+
+	_, sub, js := connectResultSub(t)
+	publish(t, js, submit)
+	tr := receive(t, sub, 20*time.Second)
+
+	if tr.TaskId != "e2e-source-dir" {
+		t.Fatalf("task id=%s", tr.TaskId)
+	}
+	if tr.State != "done" {
+		t.Fatalf("state=%s error=%s", tr.State, tr.Error)
+	}
+	if tr.Result == nil || tr.Result.PairCount < 1 {
+		t.Fatalf("result=%+v", tr.Result)
+	}
+	if tr.Result.MaxSimilarity < 0.5 {
+		t.Fatalf("max similarity=%v too low", tr.Result.MaxSimilarity)
 	}
 }

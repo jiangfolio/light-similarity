@@ -44,6 +44,7 @@ message CompareRequest {
   int32 max_matches = 10;
   optional bool enable_lsh = 11;
   optional bool omit_matches = 12;
+  string source_dir = 13; // 相对 Compare.SubmissionRoot（NFS 共享）；与 submissions 二选一，非空时优先
 }
 
 message CompareResult {
@@ -88,6 +89,32 @@ OutputRoot/<run_id>/
 ```
 
 `CompareResult` 中 `output_dir`/`pairs_file`/`manifest_file`/`parse_errors_file` 均为相对 `OutputRoot` 的路径。
+
+### 5.1 NFS 共享（多节点）
+
+多节点部署时，`Compare.OutputRoot` 指向 **NFS 挂载点**（如 `/mnt/similarity-nfs/outputs`），使结果明细跨节点共享：
+
+- 节点只回**相对路径**（`output_dir` / `pairs_file` / `manifest_file`），平台按 `<OutputRoot>/<相对路径>` 读取明细。
+- 结果落盘不依赖节点本地磁盘；任一节点均可写、平台从任一节点读。
+- 各节点的 TTL GC 按同一 `TaskTTLSeconds` 清理过期 run 目录，操作幂等，无冲突。
+
+```yaml
+Compare:
+  OutputRoot: /mnt/similarity-nfs/outputs   # NFS 共享
+```
+
+**大语料输入**同理：`Compare.SubmissionRoot` 指向 NFS 共享目录，请求只传相对 `source_dir`（如 `contest-a/p100`），worker 从 `<SubmissionRoot>/<source_dir>` 读源码，消息体不内联大文件。`source_dir` 非空时优先于内联 `submissions`。
+
+运行示例（把宿主 NFS 挂载点透传给容器）：
+
+```bash
+docker run --rm \
+  -v /mnt/similarity-nfs:/mnt/similarity-nfs \
+  -p 8890:8890 -p 8891:8891 \
+  light-similarity:latest
+```
+
+单节点部署无需 NFS：`OutputRoot` 用本地路径（默认 `outputs`）即可。
 
 ## 6. 客户端示例（发布 / 订阅）
 

@@ -29,7 +29,8 @@ Compare:
   MaxArchiveBytes: 67108864   # 归档输入仅 CLI 使用
   MaxSubmissions: 5000
   MaxFilesPerSubmission: 64
-  OutputRoot: "outputs"       # 结果 manifest/pairs.jsonl 落盘根；容器 WORKDIR 下相对路径
+  SubmissionRoot: ""          # 源码输入根（NFS 挂载点）；空则仅内联 submissions，多节点共享大语料指向 NFS
+  OutputRoot: "outputs"       # 结果 manifest/pairs.jsonl 落盘根；容器 WORKDIR 下相对路径；多节点共享部署指向 NFS（如 /mnt/similarity-nfs/outputs）
   TaskTTLSeconds: 604800      # 7d；结果目录 TTL
 
 EtcdRegistry:

@@ -15,6 +15,7 @@ import (
 	"github.com/jiangbyte/light-similarity/internal/registry"
 	"github.com/jiangbyte/light-similarity/pb"
 	"github.com/jiangbyte/light-similarity/pkg/compare"
+	"github.com/jiangbyte/light-similarity/pkg/ingest"
 	"github.com/jiangbyte/light-similarity/pkg/lang"
 	"github.com/jiangbyte/light-similarity/pkg/resultfile"
 )
@@ -86,11 +87,15 @@ func (s *ServiceContext) RunCompare(ctx context.Context, taskID string, in *pb.C
 			err = fmt.Errorf("panic: %v", r)
 		}
 	}()
-	params, inputs, err := logic.FromPBCompareRequest(in)
+	if in == nil {
+		return nil, fmt.Errorf("请求为空")
+	}
+	params := logic.FromPBCompareParams(in)
+	inputs, err := s.resolveInputs(in)
 	if err != nil {
 		return nil, err
 	}
-	// 服务端配额：提交数 / 单提交文件数
+	// 服务端配额：提交数 / 单提交文件数（source_dir 由 ingest 已限，这里兜底内联）
 	if s.Config.Compare.MaxSubmissions > 0 && len(inputs) > s.Config.Compare.MaxSubmissions {
 		return nil, fmt.Errorf("提交数超限: %d > %d", len(inputs), s.Config.Compare.MaxSubmissions)
 	}
@@ -106,6 +111,38 @@ func (s *ServiceContext) RunCompare(ctx context.Context, taskID string, in *pb.C
 		return nil, err
 	}
 	return logic.ToPBCompareResult(sum), nil
+}
+
+// resolveInputs 解析输入来源：source_dir（相对 SubmissionRoot，NFS 共享）优先，否则内联 submissions。
+func (s *ServiceContext) resolveInputs(in *pb.CompareRequest) ([]compare.SubmissionInput, error) {
+	sourceDir := strings.TrimSpace(in.SourceDir)
+	if sourceDir != "" {
+		root := strings.TrimSpace(s.Config.Compare.SubmissionRoot)
+		if root == "" {
+			return nil, fmt.Errorf("未配置 Compare.SubmissionRoot，无法使用 source_dir")
+		}
+		abs, err := ingest.ResolveUnderRoot(root, sourceDir)
+		if err != nil {
+			return nil, fmt.Errorf("非法 source_dir: %w", err)
+		}
+		inputs, err := ingest.LoadDir(abs, s.IngestOpt(in.Language))
+		if err != nil {
+			return nil, err
+		}
+		return inputs, nil
+	}
+	return logic.InlineSubmissions(in)
+}
+
+// IngestOpt 从配置生成摄入限制。
+func (s *ServiceContext) IngestOpt(language string) ingest.Options {
+	return ingest.Options{
+		Language:              language,
+		MaxSourceBytes:        s.Config.Compare.MaxSourceBytes,
+		MaxArchiveBytes:       s.Config.Compare.MaxArchiveBytes,
+		MaxSubmissions:        s.Config.Compare.MaxSubmissions,
+		MaxFilesPerSubmission: s.Config.Compare.MaxFilesPerSubmission,
+	}
 }
 
 // BuildEngineOpt 以代码默认为底，再用请求参数覆盖；batch 时 OmitMatches 默认 true。
