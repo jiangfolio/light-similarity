@@ -11,7 +11,7 @@ DOCKER_REG ?= registry.cn-beijing.aliyuncs.com/jiangbytecr
 IMAGE ?= $(DOCKER_REG)/light-similarity
 IMAGE_TAG ?= latest
 
-.PHONY: help tidy build build-cli test run proto docker-build docker-push
+.PHONY: help tidy build build-cli test test-e2e run proto docker-build docker-push
 
 help: ## 显示可用目标
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n\nTargets:\n"} \
@@ -28,6 +28,9 @@ build-cli: ## 编译 CLI
 
 test: ## 跑单测
 	cd $(ROOT) && go test ./...
+
+test-e2e: build ## 跑端到端测试（嵌入式 NATS/etcd + 拉起服务）
+	cd $(ROOT) && LIGHT_SIMILARITY_BIN=$(BIN) go test ./test/e2e/ -count=1 -timeout 200s -v
 
 run: build ## 启动服务（etc/similarity.yaml）
 	cd $(ROOT) && $(BIN) -f etc/similarity.yaml

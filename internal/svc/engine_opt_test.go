@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/jiangbyte/light-similarity/internal/config"
-	"github.com/jiangbyte/light-similarity/internal/types"
+	"github.com/jiangbyte/light-similarity/internal/logic"
 	"github.com/jiangbyte/light-similarity/pkg/compare"
 )
 
@@ -13,7 +13,7 @@ func TestBuildEngineOptOverrides(t *testing.T) {
 	s.Config.Compare.MaxSourceBytes = 1024
 
 	// 1. 同步默认：OmitMatches=false，其余走代码默认
-	opt := s.BuildEngineOpt(false, types.CompareParams{})
+	opt := s.BuildEngineOpt(false, logic.CompareParams{})
 	if opt.OmitMatches || !opt.EnableLSH || opt.MinMatch != compare.DefaultMinMatch || opt.MaxConcurrent != compare.DefaultMaxConcurrent {
 		t.Fatalf("sync defaults: %+v", opt)
 	}
@@ -22,7 +22,7 @@ func TestBuildEngineOptOverrides(t *testing.T) {
 	}
 
 	// 2. 批量默认：OmitMatches 走代码 true
-	opt = s.BuildEngineOpt(true, types.CompareParams{})
+	opt = s.BuildEngineOpt(true, logic.CompareParams{})
 	if !opt.OmitMatches {
 		t.Fatal("batch should omit matches by default")
 	}
@@ -30,7 +30,7 @@ func TestBuildEngineOptOverrides(t *testing.T) {
 	// 3. 数值与布尔覆盖（含显式 false enable_lsh）
 	f := false
 	om := false
-	opt = s.BuildEngineOpt(true, types.CompareParams{
+	opt = s.BuildEngineOpt(true, logic.CompareParams{
 		MinMatch: 9, Threshold: 0.5, TopK: 20, Workers: 4,
 		TokenizeWorkers: 2, NGramSize: 7, MaxCandidatePairs: 100,
 		MaxMatches: 3, EnableLSH: &f, OmitMatches: &om,

@@ -26,35 +26,38 @@ Prometheus:
 # 引擎参数（min_match/threshold/...）默认值在代码，由请求覆盖；此处仅服务端配额。
 Compare:
   MaxSourceBytes: 1048576
-  MaxArchiveBytes: 67108864
+  MaxArchiveBytes: 67108864   # 归档输入仅 CLI 使用
   MaxSubmissions: 5000
   MaxFilesPerSubmission: 64
-  SubmissionRoot: ""
-  OutputRoot: "outputs"  # 结果 manifest/pairs.jsonl 落盘根；容器 WORKDIR 下相对路径
-  MaxInFlightJobs: 32
-  TaskTTLSeconds: 604800  # 7d；任务与结果目录 TTL
+  OutputRoot: "outputs"       # 结果 manifest/pairs.jsonl 落盘根；容器 WORKDIR 下相对路径
+  TaskTTLSeconds: 604800      # 7d；结果目录 TTL
 
-Auth:
-  Enabled: false
-  SkewSeconds: 300
-  AccessKeys:
-    - Id: demo
-      Secret: "change-me"
+EtcdRegistry:
+  Endpoints: ["127.0.0.1:2379"]
+  DialTimeoutMs: 5000
+  Prefix: /light-similarity/nodes
+  NodeID: ""
+  AdvertiseHTTP: ""
+  AdvertiseGRPC: ""
+  LeaseTTLSeconds: 15
+  Username: root          # 可选；etcd 开启鉴权时配置
+  Password: "infra123!"
 
-# 异步 job 终态（done/failed）出站回调；空则不推送。请求不携带 callback_url。
-Callbacks: []
-# Callbacks:
-#   - Name: oj
-#     URL: https://example.com/hooks/similarity
-#     AccessKeyId: similarity
-#     SignSecret: "change-me-callback"
-#     TimeoutMs: 3000
-#     MaxRetries: 3
-#     RetryBackoffMs: 500
-#     AllowPrivateIP: false
+Nats:
+  Url: nats://127.0.0.1:4222
+  SubmitStream: SIMILARITY_TASKS_SUBMIT
+  ResultStream: SIMILARITY_TASKS_RESULT
+  SubmitSubject: similarity.tasks.submit
+  ResultSubject: similarity.tasks.result
+  Durable: light-similarity-workers
+  Concurrency: 0              # 0 => compare.DefaultMaxConcurrent
+  AckWaitSeconds: 30
+  MaxDeliver: 5
+  CredentialsFile: ""
+  Username: admin         # 可选；NATS 开启鉴权时配置
+  Password: "infra123!"
 
 Log:
   ServiceName: light-similarity
   Mode: console
   Level: info
-

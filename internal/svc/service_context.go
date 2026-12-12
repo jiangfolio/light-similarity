@@ -1,62 +1,37 @@
 package svc
 
 import (
+	"context"
+	"fmt"
+	"net"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/jiangbyte/light-similarity/internal/config"
-	"github.com/jiangbyte/light-similarity/internal/middleware"
-	"github.com/jiangbyte/light-similarity/internal/types"
-	"github.com/jiangbyte/light-similarity/pkg/auth"
-	"github.com/jiangbyte/light-similarity/pkg/callback"
+	"github.com/jiangbyte/light-similarity/internal/logic"
+	"github.com/jiangbyte/light-similarity/internal/netutil"
+	"github.com/jiangbyte/light-similarity/internal/queue"
+	"github.com/jiangbyte/light-similarity/internal/registry"
+	"github.com/jiangbyte/light-similarity/pb"
 	"github.com/jiangbyte/light-similarity/pkg/compare"
-	"github.com/jiangbyte/light-similarity/pkg/ingest"
-	"github.com/jiangbyte/light-similarity/pkg/jobstore"
 	"github.com/jiangbyte/light-similarity/pkg/lang"
 	"github.com/jiangbyte/light-similarity/pkg/resultfile"
-	"github.com/zeromicro/go-zero/rest"
 )
 
-// ServiceContext 依赖注入容器。
+// ServiceContext 共享依赖：比对引擎、结果落盘、etcd 注册、NATS 队列。
 type ServiceContext struct {
-	Config         config.Config
-	Engine         *compare.Engine
-	Results        *resultfile.Registry
-	Jobs           *jobstore.Store
-	Callbacks      *callback.Dispatcher
-	Verifier       *auth.Verifier
-	AuthMiddleware rest.Middleware
+	Config   config.Config
+	Engine   *compare.Engine
+	Results  *resultfile.Registry
+	Registry *registry.Registry
+	Queue    *queue.Worker
 }
 
 // NewServiceContext 组装运行时依赖。
 func NewServiceContext(c config.Config) *ServiceContext {
-	reg := lang.Default()
-	eng := compare.NewEngine(reg)
+	eng := compare.NewEngine(lang.Default())
 	ttl := time.Duration(c.Compare.TaskTTLSeconds) * time.Second
-	skew := time.Duration(c.Auth.SkewSeconds) * time.Second
-	keys := auth.NewAtomicKeys(c.AuthKeyMap())
-	verifier := &auth.Verifier{
-		Keys:   keys,
-		Nonces: auth.NewNonceStore(skew, c.Auth.NonceMax),
-		Skew:   skew,
-	}
-	authMw := middleware.NewAuthMiddleware(c.Auth.Enabled, c.MaxBytes, verifier)
-
-	cbCfgs := make([]callback.Config, 0, len(c.Callbacks))
-	for _, cb := range c.Callbacks {
-		cbCfgs = append(cbCfgs, callback.Config{
-			Name:           cb.Name,
-			URL:            cb.URL,
-			Timeout:        time.Duration(cb.TimeoutMs) * time.Millisecond,
-			MaxRetries:     cb.MaxRetries,
-			RetryBackoff:   time.Duration(cb.RetryBackoffMs) * time.Millisecond,
-			AllowPrivateIP: cb.AllowPrivateIP,
-			AccessKeyID:    cb.AccessKeyId,
-			SignSecret:     cb.SignSecret,
-		})
-	}
-	hooks := callback.NewDispatcher(cbCfgs, 0)
 
 	outRoot := strings.TrimSpace(c.Compare.OutputRoot)
 	if outRoot == "" {
@@ -69,31 +44,80 @@ func NewServiceContext(c config.Config) *ServiceContext {
 	}
 	results := resultfile.NewRegistry(outRoot, ttl)
 
-	return &ServiceContext{
-		Config:         c,
-		Engine:         eng,
-		Results:        results,
-		Jobs:           jobstore.New(eng, results, ttl, c.Compare.MaxInFlightJobs, hooks),
-		Callbacks:      hooks,
-		Verifier:       verifier,
-		AuthMiddleware: authMw.Handle,
+	svcCtx := &ServiceContext{
+		Config:  c,
+		Engine:  eng,
+		Results: results,
 	}
+
+	// 注册地址：显式配置优先；通配 Host（0.0.0.0/::）自动替换为本机出口 IP。
+	// 仅在需要推导时才探测，避免无谓依赖网络。
+	detectedIP := ""
+	if needDetectIP(c) {
+		detectedIP = netutil.DetectIP()
+	}
+	svcCtx.Registry = registry.New(c.EtcdRegistry, registry.NodeInfo{
+		NodeID:       c.EtcdRegistry.NodeID,
+		HTTPAddr:     netutil.AdvertiseAddr(advertiseHTTP(c), detectedIP),
+		GRPCAddr:     netutil.AdvertiseAddr(advertiseGRPC(c), detectedIP),
+		Capabilities: eng.Reg.Languages(),
+	}, func() (int64, int, bool) {
+		var inFlight int64
+		if svcCtx.Queue != nil {
+			inFlight = svcCtx.Queue.InFlight()
+		}
+		return inFlight, natsConcurrency(c), true
+	})
+
+	natsCfg := c.Nats
+	if natsCfg.Concurrency <= 0 {
+		natsCfg.Concurrency = compare.DefaultMaxConcurrent
+	}
+	svcCtx.Queue = queue.New(natsCfg, queue.RunnerFunc(svcCtx.RunCompare))
+
+	return svcCtx
+}
+
+// RunCompare 执行一次比对并落盘，返回 NATS 结果摘要。
+func (s *ServiceContext) RunCompare(ctx context.Context, taskID string, in *pb.CompareRequest) (out *pb.CompareResult, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			out = nil
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	params, inputs, err := logic.FromPBCompareRequest(in)
+	if err != nil {
+		return nil, err
+	}
+	// 服务端配额：提交数 / 单提交文件数
+	if s.Config.Compare.MaxSubmissions > 0 && len(inputs) > s.Config.Compare.MaxSubmissions {
+		return nil, fmt.Errorf("提交数超限: %d > %d", len(inputs), s.Config.Compare.MaxSubmissions)
+	}
+	for _, sub := range inputs {
+		if s.Config.Compare.MaxFilesPerSubmission > 0 && len(sub.Files) > s.Config.Compare.MaxFilesPerSubmission {
+			return nil, fmt.Errorf("提交 %s 文件数超限", sub.ID)
+		}
+	}
+	opt := s.BuildEngineOpt(true, params)
+	res := s.Engine.Run(ctx, inputs, opt)
+	sum, err := s.Results.Persist(taskID, res, opt)
+	if err != nil {
+		return nil, err
+	}
+	return logic.ToPBCompareResult(sum), nil
 }
 
 // BuildEngineOpt 以代码默认为底，再用请求参数覆盖；batch 时 OmitMatches 默认 true。
-func (s *ServiceContext) BuildEngineOpt(batch bool, p types.CompareParams) compare.EngineOptions {
-	// 1. 代码默认 + 服务端单文件字节上限
+func (s *ServiceContext) BuildEngineOpt(batch bool, p logic.CompareParams) compare.EngineOptions {
 	opt := compare.DefaultEngineOptions()
 	opt.Language = p.Language
 	if s.Config.Compare.MaxSourceBytes > 0 {
 		opt.MaxSourceBytes = s.Config.Compare.MaxSourceBytes
 	}
-	// 2. 同步保留匹配块；批量默认省略
 	if batch {
 		opt.OmitMatches = compare.DefaultOmitMatchesBatch
 	}
-
-	// 3. 数值类：>0 覆盖
 	if p.MinMatch > 0 {
 		opt.MinMatch = p.MinMatch
 	}
@@ -118,7 +142,6 @@ func (s *ServiceContext) BuildEngineOpt(batch bool, p types.CompareParams) compa
 	if p.MaxMatches > 0 {
 		opt.MaxMatches = p.MaxMatches
 	}
-	// 4. 布尔类：指针非 nil 才覆盖
 	if p.EnableLSH != nil {
 		opt.EnableLSH = *p.EnableLSH
 	}
@@ -128,13 +151,51 @@ func (s *ServiceContext) BuildEngineOpt(batch bool, p types.CompareParams) compa
 	return opt
 }
 
-// IngestOpt 从配置生成摄入限制。
-func (s *ServiceContext) IngestOpt(language string) ingest.Options {
-	return ingest.Options{
-		Language:              language,
-		MaxSourceBytes:        s.Config.Compare.MaxSourceBytes,
-		MaxArchiveBytes:       s.Config.Compare.MaxArchiveBytes,
-		MaxSubmissions:        s.Config.Compare.MaxSubmissions,
-		MaxFilesPerSubmission: s.Config.Compare.MaxFilesPerSubmission,
+func natsConcurrency(c config.Config) int {
+	if c.Nats.Concurrency > 0 {
+		return c.Nats.Concurrency
 	}
+	return compare.DefaultMaxConcurrent
+}
+
+// needDetectIP 判断是否需要自动探测本机 IP（存在未显式配置的通配地址）。
+func needDetectIP(c config.Config) bool {
+	if c.Http.Enabled && c.EtcdRegistry.AdvertiseHTTP == "" && wildcardHost(fmt.Sprintf("%s:%d", c.Host, c.Port)) {
+		return true
+	}
+	if c.Grpc.Enabled && c.EtcdRegistry.AdvertiseGRPC == "" && wildcardHost(c.RpcServerConf.ListenOn) {
+		return true
+	}
+	return false
+}
+
+func wildcardHost(addr string) bool {
+	if addr == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	return host == "" || host == "0.0.0.0" || host == "::"
+}
+
+func advertiseHTTP(c config.Config) string {
+	if c.EtcdRegistry.AdvertiseHTTP != "" {
+		return c.EtcdRegistry.AdvertiseHTTP
+	}
+	if !c.Http.Enabled {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", c.Host, c.Port)
+}
+
+func advertiseGRPC(c config.Config) string {
+	if c.EtcdRegistry.AdvertiseGRPC != "" {
+		return c.EtcdRegistry.AdvertiseGRPC
+	}
+	if !c.Grpc.Enabled {
+		return ""
+	}
+	return c.RpcServerConf.ListenOn
 }

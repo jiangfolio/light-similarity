@@ -3,12 +3,9 @@ syntax = "proto3";
 package similarity;
 option go_package = "github.com/jiangbyte/light-similarity/pb";
 
+// 服务仅保留 Health；执行入口迁移到 NATS JetStream（见 docs/protocol.md）。
 service Similarity {
   rpc Health(HealthRequest) returns (HealthReply);
-  rpc Compare(CompareRequest) returns (CompareReply);
-  rpc Submit(SubmitRequest) returns (SubmitReply);
-  rpc GetJob(GetJobRequest) returns (GetJobReply);
-  rpc GetResult(GetResultRequest) returns (stream ResultChunk);
 }
 
 message HealthRequest {}
@@ -28,6 +25,7 @@ message Submission {
   repeated FileContent files = 2;
 }
 
+// 执行契约（NATS 请求，字段号保持不变）。
 message CompareRequest {
   string language = 1;
   repeated Submission submissions = 2;
@@ -43,68 +41,28 @@ message CompareRequest {
   optional bool omit_matches = 12;
 }
 
-message CompareReply {
+// 结果摘要（对齐 resultfile.Summary）。
+message CompareResult {
   string run_id = 1;
-  string status = 2;
-  int32 pair_count = 3;
-  int32 parse_error_count = 4;
-  double max_similarity = 5;
-  string output_dir = 6;
-  string pairs_file = 7;
-  string manifest_file = 8;
-  string parse_errors_file = 9;
+  int32 pair_count = 2;
+  int32 parse_error_count = 3;
+  double max_similarity = 4;
+  string output_dir = 5;
+  string pairs_file = 6;
+  string manifest_file = 7;
+  string parse_errors_file = 8;
 }
 
-message SubmitRequest {
-  string language = 1;
-  repeated Submission submissions = 2;
-  int32 min_match = 3;
-  double threshold = 4;
-  int32 top_k = 5;
-  string source_dir = 6;
-  int32 workers = 7;
-  int32 tokenize_workers = 8;
-  int32 ngram_size = 9;
-  int32 max_candidate_pairs = 10;
-  int32 max_matches = 11;
-  optional bool enable_lsh = 12;
-  optional bool omit_matches = 13;
+// NATS JetStream 传输包络：任务提交。
+message TaskSubmit {
+  string task_id = 1; // 可空；空则由节点生成并在结果回传
+  CompareRequest request = 2;
 }
 
-message SubmitReply {
-  string id = 1;
-  string status = 2;
-}
-
-message GetJobRequest {
-  string id = 1;
-}
-
-message GetJobReply {
-  string id = 1;
-  string status = 2;
-  string error = 3;
-  int64 created_at = 4;
-  int64 updated_at = 5;
-  string phase = 6;
-  int32 submission_total = 7;
-  int32 submission_done = 8;
-  int32 pair_total = 9;
-  int32 pair_done = 10;
-  int32 pair_count = 11;
-  int32 parse_error_count = 12;
-  double max_similarity = 13;
-  string output_dir = 14;
-  string pairs_file = 15;
-  string manifest_file = 16;
-  string parse_errors_file = 17;
-}
-
-message GetResultRequest {
-  string run_id = 1;
-  string file = 2; // pairs|manifest|parse_errors
-}
-
-message ResultChunk {
-  bytes data = 1;
+// NATS JetStream 传输包络：任务结果。
+message TaskResult {
+  string task_id = 1;
+  string state = 2;   // "done" | "failed"
+  string error = 3;   // state=failed 时的错误文本
+  CompareResult result = 4; // state=done 时的结果
 }

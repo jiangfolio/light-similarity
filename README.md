@@ -4,11 +4,12 @@
 
 **基于 go-zero 的代码相似度检测**
 
-结构 token · GST + Karp–Rabin · 大批量剪枝 · HTTP + gRPC + CLI
+结构 token · GST + Karp–Rabin · 大批量剪枝 · NATS 执行入口 + CLI
 
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![go-zero](https://img.shields.io/badge/go--zero-1.9.2-blue)](https://go-zero.dev/)
-[![gRPC](https://img.shields.io/badge/gRPC-supported-244c5a?logo=grpc&logoColor=white)](https://grpc.io/)
+[![NATS](https://img.shields.io/badge/NATS-JetStream-27aae1?logo=nats&logoColor=white)](https://nats.io/)
+[![etcd](https://img.shields.io/badge/etcd-registry-419eda)](https://etcd.io/)
 [![ANTLR](https://img.shields.io/badge/ANTLR-4-red)](https://www.antlr.org/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 
@@ -21,44 +22,53 @@
 - **结构 token**：统一 ANTLR Go target；忽略标识符名，保留控制结构 / 运算符 / 字面量类别
 - **精比**：Greedy String Tiling + Karp–Rabin（`MinMatch` 可配，默认 12）
 - **大批量剪枝**：SourcererCC 风格部分倒排（θ 前缀 / size / 上界）；可选 MinHash + LSH
-- **双协议 + CLI**：HTTP `/api/v1/*` + gRPC `similarity.Similarity` 同引擎；本地 `compare` / `batch`
-- **同步 / 异步**：`POST /compare` 同步；`POST /jobs` + `GET /jobs/:id`（TTL 可配）；进度字段 `phase` / `submission_*` / `pair_*`
-- **目录 / 压缩包**：`pkg/ingest` 统一摄入；HTTP `POST /jobs/upload`；JSON `source_dir`（需 `SubmissionRoot`）；CLI `--dir` / `--archive`
+- **NATS 执行入口**：JetStream pub/sub；`TaskSubmit` → `similarity.tasks.submit`，`TaskResult` ← `similarity.tasks.result`（protobuf 二进制，at-least-once）
+- **服务发现**：etcd 自注册（前缀 `/light-similarity/nodes`），供平台发现与负载快照
+- **离线 CLI**：本地 `compare` / `batch`（进程内直连引擎，不依赖 NATS/etcd）
 - **两级并发**：提交级 Tokenize 池 + GST worker 池；候选对可按 Shared 截断 `MaxCandidatePairs`
 - **多语言可扩展**：内置 Java / Python / Go / C / C++；新语言 = 生成 parser + `Frontend` + 注册
-- **逐任务参数**：`min_match` / `threshold` / `top_k` / `workers` / `tokenize_workers` / `ngram_size` / `enable_lsh` / `omit_matches` 等可请求或 CLI 覆盖；未传用代码默认
-- **出站回调**：yaml `Callbacks[]`；job 终态并行 HMAC POST（与入站同算法、密钥独立）；请求不带 `callback_url`
-- **签名鉴权**：类微信 HMAC，可开关；禁 Bearer
-- **可观测**：Prometheus；统一 JSON 包络；请求体上限 / 超时可配
+- **逐任务参数**：`min_match` / `threshold` / `top_k` / `workers` / `tokenize_workers` / `ngram_size` / `enable_lsh` / `omit_matches` 等；未传用代码默认
+- **可观测**：Prometheus；HTTP/gRPC 仅暴露 health
+
+> 破坏性变更：执行入口已从 HTTP/gRPC 迁移到 NATS；HMAC 鉴权与出站回调已移除。详见 [`docs/protocol.md`](docs/protocol.md)。
 
 ## 技术选型
 
-- 运行时：Go 1.27 · [go-zero](https://github.com/zeromicro/go-zero) · gRPC
+- 运行时：Go 1.27 · [go-zero](https://github.com/zeromicro/go-zero)（health 服务骨架）
+- 队列 / 注册：[NATS JetStream](https://nats.io) · [etcd](https://etcd.io)
 - 解析：[antlr4-go](https://github.com/antlr4-go/antlr) · [grammars-v4](https://github.com/antlr/grammars-v4)
 - 算法：JPlag 结构 token 思路 · Wise GST+KR · SourcererCC 候选过滤
-- 契约：`desc/similarity.api`（HTTP）· `pb/similarity.proto`（gRPC）
+- 契约：`pb/similarity.proto`（执行契约 + health）
 
 ```text
 .
-├── common/           统一错误码与 HTTP 包络
-├── desc/             goctl HTTP API 定义
-├── pb/               gRPC protobuf
+├── common/           统一错误码与 HTTP 包络（health 使用）
+├── desc/             HTTP API 文档（仅 health）
+├── pb/               protobuf 执行契约（TaskSubmit/TaskResult/CompareRequest/CompareResult）
 ├── etc/              运行配置（similarity.yaml）
+├── docs/             protocol.md（NATS 执行协议）
 ├── cmd/              CLI（compare / batch）
-├── internal/         HTTP handler / logic / middleware / gRPC server
+├── internal/
+│   ├── config/       配置结构与校验
+│   ├── queue/        NATS JetStream worker（订阅/ack/nak/term）
+│   ├── registry/     etcd 节点注册
+│   ├── netutil/      广告地址推导
+│   ├── svc/          依赖装配 + 执行器（RunCompare）
+│   ├── logic/        pb↔引擎转换
+│   ├── server/       gRPC（仅 Health）
+│   └── handler/      HTTP（仅 health）
 ├── pkg/
-│   ├── auth/         签名验签、密钥表、nonce 防重放
 │   ├── tokenize/     统一 Token 模型
 │   ├── lang/         Frontend 注册与各语言 ANTLR 前端
 │   ├── index/        n-gram / 部分倒排 / LSH
 │   ├── compare/      GST+KR、批量编排、引擎
-│   ├── ingest/       目录 / zip / tar.gz 统一摄入
-│   ├── callback/     出站 HMAC 回调调度
-│   └── jobstore/     异步任务内存存储（进度 / in-flight / 终态回调）
+│   ├── ingest/       目录 / zip / tar.gz 统一摄入（CLI 使用）
+│   └── resultfile/   结果落盘（manifest/pairs/parse_errors）+ TTL GC
 ├── grammars/         .g4 拉取与 generate.sh
 └── test/
     ├── testdata/     Type-1～4 样例对
-    └── integration/  克隆类型矩阵与端到端
+    ├── integration/  克隆类型矩阵与准确率
+    └── e2e/          NATS/etcd 端到端（拉起真实服务）
 ```
 
 ## 环境要求
@@ -67,6 +77,8 @@
 | --- | --- |
 | Go | 1.27+（编译本项目） |
 | JDK | 11+（仅重新生成 ANTLR 解析器时需要） |
+| NATS | 运行服务端需 JetStream（`nats-server -js`） |
+| etcd | 运行服务端需 etcd（服务发现注册） |
 | 网络 | `./grammars/generate.sh` 需访问 grammars-v4 / antlr.org |
 
 ## 快速开始
@@ -79,118 +91,54 @@ make run
 # 等价：./bin/light-similarity -f etc/similarity.yaml
 ```
 
+启动前需 NATS（JetStream）与 etcd 可用，并在 [`etc/similarity.yaml`](etc/similarity.yaml) 配置 `Nats.Url` 与 `EtcdRegistry.Endpoints`。
+
 | 服务 | 默认地址 |
 | --- | --- |
-| HTTP | `http://127.0.0.1:8890` |
-| gRPC | `127.0.0.1:8891` |
+| HTTP（health） | `http://127.0.0.1:8890` |
+| gRPC（health） | `127.0.0.1:8891` |
 | Prometheus（HTTP） | `http://127.0.0.1:9093/metrics` |
 | Prometheus（gRPC） | `http://127.0.0.1:9094/metrics` |
+| NATS 提交主题 | `similarity.tasks.submit` |
+| NATS 结果主题 | `similarity.tasks.result` |
 
-配置文件：[`etc/similarity.yaml`](etc/similarity.yaml)。冒烟：
+冒烟：
 
 ```bash
 curl -s localhost:8890/api/v1/health
+# => {"code":0,"message":"OK","data":{"status":"ok","languages":["java","python","go","c","cpp"]}}
 ```
 
-## 请求与输入约定
+## 执行协议（NATS）
 
-三种入口（HTTP / gRPC / CLI）共用同一套「提交」模型与目录布局；协议只回**摘要**，明细一律落盘（见「结果外置」）。
+执行入口为 NATS JetStream pub/sub，完整契约见 [`docs/protocol.md`](docs/protocol.md)。
 
-### 目录 / 压缩包布局（`pkg/ingest`）
-
-目录与 **zip / tar.gz** 规则相同。
-
-**推荐：顶层一目录 = 一份提交（多文件）**
-
-```text
-subs.zip 或 ./subs/
-├── alice/
-│   ├── Main.java
-│   └── Util.java
-├── bob/
-│   └── Main.java
-└── carol/
-    └── Main.java
+```proto
+message TaskSubmit { string task_id = 1; CompareRequest request = 2; }
+message TaskResult { string task_id = 1; string state = 2; string error = 3; CompareResult result = 4; }
 ```
 
-- 提交 `id` = 顶层目录名（`alice` / `bob`）
-- 文件 `path` 保留相对路径（如 `alice/Main.java`），会出现在结果 `a_files` / match 的 `a_file`
+- 提交：发布 `TaskSubmit`（protobuf）到 `similarity.tasks.submit`；`task_id` 可空（节点生成并在结果回传），建议带 `Nats-Msg-Id` 做 JetStream 去重
+- 结果：订阅 `similarity.tasks.result`，按 `task_id` 匹配；`state` 为 `done`/`failed`
+- `CompareRequest` 内联 `submissions[]`（`id` + `files[]`，文件正文 `content` 直接内联）；不再支持 `source_dir` / 压缩包上传（CLI 仍支持）
+- 结果明细落盘，`CompareResult` 只回摘要（`output_dir` / `pairs_file` / `manifest_file` 等相对 `OutputRoot`）
 
-**扁平：无顶层子目录时，每个源文件 = 一份提交**
+客户端示例见 [`docs/protocol.md`](docs/protocol.md) §6。
 
-```text
-a.java
-b.java
-```
+### 逐任务 Compare 参数
 
-- 提交 `id` = 文件名；适合两两小样例
+NATS `CompareRequest` 与 CLI 均可覆盖；未传则用 `pkg/compare` 代码默认（如 `MinMatch=12`、`Threshold=0.3`）。
 
-其它：
-
-- 扩展名：`.java` / `.py` / `.go` / `.c|.h` / `.cpp|.cc|.cxx|.hpp|.hh`；可再按请求 `language` 过滤
-- 忽略 `__MACOSX`、`.DS_Store`、隐藏名；拒绝 Zip Slip（`..` / 绝对路径）
-- 体积上限：`Compare.MaxSourceBytes` / `MaxArchiveBytes` / `MaxSubmissions` / `MaxFilesPerSubmission`
-
-### HTTP
-
-| 场景 | 方法 | 说明 |
+| 字段 | 覆盖规则 | 说明 |
 | --- | --- | --- |
-| 小批量（正文在 JSON） | `POST /api/v1/compare` | 同步；返回摘要 |
-| JSON 异步 | `POST /api/v1/jobs` | `submissions` 与 compare 同形 |
-| 压缩包 | `POST /api/v1/jobs/upload` | multipart：`file` + 比对参数字段 |
-| 服务器本地目录 | `POST /api/v1/jobs` | `source_dir` 相对 `Compare.SubmissionRoot` |
-| 查任务 | `GET /api/v1/jobs/:id` | 进度 + 摘要（无 pairs 正文） |
-| 下明细 | `GET /api/v1/results/:run_id?file=…` | `pairs` / `manifest` / `parse_errors`；异步时 job id = run_id |
+| `language` | 非空 | 语言提示 / 扩展过滤 |
+| `min_match` / `threshold` / `top_k` | `>0` | GST / 阈值 / TopK |
+| `workers` | `>0` | GST 并发（默认 `MaxConcurrent=8`） |
+| `tokenize_workers` | `>0` | tokenize 并发；0 复用 workers |
+| `ngram_size` / `max_candidate_pairs` / `max_matches` | `>0` | n-gram、候选截断、tiles 上限 |
+| `enable_lsh` / `omit_matches` | 显式布尔 | 指针语义：缺省不覆盖；批量（NATS）默认省略 matches |
 
-同步 compare 请求体：
-
-```json
-{
-  "language": "java",
-  "min_match": 8,
-  "threshold": 0.3,
-  "omit_matches": false,
-  "submissions": [
-    {"id": "a", "files": [{"path": "a.java", "content": "class A { ... }"}]},
-    {"id": "b", "files": [{"path": "b.java", "content": "class B { ... }"}]}
-  ]
-}
-```
-
-响应 `data` 为摘要（`run_id` / `pair_count` / `max_similarity` / `pairs_file` / `manifest_file` 等），**不含** `pairs[]`。拉明细：
-
-```bash
-curl -s "localhost:8890/api/v1/results/<run_id>?file=pairs"
-```
-
-压缩包上传与 `source_dir`：
-
-```bash
-curl -s localhost:8890/api/v1/jobs/upload \
-  -F file=@subs.zip -F language=java -F min_match=8 -F threshold=0.3 -F workers=4
-
-# 需配置 Compare.SubmissionRoot
-curl -s localhost:8890/api/v1/jobs -H 'Content-Type: application/json' -d '{
-  "language": "go",
-  "source_dir": "contest-a/p100",
-  "threshold": 0.3,
-  "workers": 8,
-  "omit_matches": true
-}'
-```
-
-### gRPC
-
-与 HTTP 同语义（见 [`pb/similarity.proto`](pb/similarity.proto)）：
-
-| RPC | 对应 |
-| --- | --- |
-| `Compare` | 同步比对 → 摘要 |
-| `Submit` | 异步（`submissions` 或 `source_dir`） |
-| `GetJob` | 任务进度 + 摘要 |
-| `GetResult` | 流式下载明细（`file=pairs|manifest|parse_errors`） |
-
-**无 upload RPC**；大二进制请用 HTTP `POST /api/v1/jobs/upload`。
+仍仅 yaml：`Compare.MaxSourceBytes` / `MaxArchiveBytes` / `MaxSubmissions` / `MaxFilesPerSubmission` / `OutputRoot` / `TaskTTLSeconds` 等。
 
 ### CLI
 
@@ -203,84 +151,36 @@ curl -s localhost:8890/api/v1/jobs -H 'Content-Type: application/json' -d '{
 ./bin/light-similarity-cli batch --archive ./subs.zip --lang java --threshold 0.4 --top-k 50
 ```
 
-### 逐任务 Compare 参数
+目录 / 压缩包布局（`pkg/ingest`）：顶层一目录 = 一份提交（多文件），提交 `id` = 顶层目录名；扁平时每个源文件 = 一份提交。扩展名 `.java` / `.py` / `.go` / `.c|.h` / `.cpp|.cc|.cxx|.hpp|.hh`。
 
-HTTP JSON / multipart / gRPC / CLI 均可覆盖；未传则用 `pkg/compare` 代码默认（如 `MinMatch=12`、`Threshold=0.3`）。
+### 结果外置
 
-| 请求字段 | 覆盖规则 | 说明 |
-| --- | --- | --- |
-| `language` | 非空 | 语言提示 / 扩展过滤 |
-| `min_match` / `threshold` / `top_k` | `>0` | GST / 阈值 / TopK |
-| `workers` | `>0` | GST 并发（默认 `MaxConcurrent=8`） |
-| `tokenize_workers` | `>0` | tokenize 并发；0 复用 workers |
-| `ngram_size` / `max_candidate_pairs` / `max_matches` | `>0` | n-gram、候选截断、tiles 上限 |
-| `enable_lsh` / `omit_matches` | 显式布尔 | 指针语义：缺省不覆盖；同步 compare 默认保留 matches |
+一律落盘；协议只回摘要，**不内联** `pairs[]`。
 
-仍仅 yaml：`MaxSourceBytes`、`MaxArchiveBytes`、`MaxSubmissions`、`MaxFilesPerSubmission`、`SubmissionRoot`、`OutputRoot`、`MaxInFlightJobs`、`TaskTTLSeconds` 等。
-
-### 结果外置（统一 pairs_file）
-
-同步 / 异步 / CLI **一律落盘**；协议与回调只回摘要，**不内联** `pairs[]`。
-
-目录：`{OutputRoot}/{run_id}/`
+目录：`{OutputRoot}/{run_id}/`（`run_id == task_id`）
 
 | 文件 | 内容 |
 | --- | --- |
 | `manifest.json` | 参数快照；每份提交的文件列表（`path` / `bytes` / **`content` 源码正文**） |
-| `pairs.jsonl` | 一行一对：`a`/`b` + **必填** `a_files`/`b_files` + `similarity` + `matches`（`a_file`/`b_file`、文件内 token 下标、源码起止行/列） |
+| `pairs.jsonl` | 一行一对：`a`/`b` + **必填** `a_files`/`b_files` + `similarity` + `matches` |
 | `parse_errors.jsonl` | 解析失败（有错才写） |
 
 **前端展示建议**（业务系统解析）：
 
 1. 拉 `manifest`：按提交 id 取文件 `content`，渲染完整源码
 2. 拉 `pairs`：列表展示谁和谁、`similarity`
-3. 点开一对：用 `matches[]` 的 `a_file`/`b_file` + `a_start_line`~`a_end_line`（及 B 侧）在两侧源码上高亮「哪里相似」
+3. 点开一对：用 `matches[]` 的 `a_file`/`b_file` + 源码行号在两侧高亮「哪里相似」
 
-### 出站回调（异步 jobs）
-
-任务进入 `done` / `failed` 且 yaml `Callbacks` 配置了有效目标时，向**全部**目标并行 `POST`（各目标独立密钥/重试）。签名算法与入站相同，密钥与 `Auth.AccessKeys` 分离。**请求不携带回调地址。**
-
-推送体对齐 `GET /jobs/:id` 摘要：`job_id`、`status`、进度、`pair_count` / `pairs_file` / `manifest_file` 等（**无** pairs 数组）、`error`（failed 时）。Header：`Idempotency-Key`、`X-Similarity-Job-Id`、`X-Access-Key`、`X-Timestamp`、`X-Nonce`、`X-Sign`。
-
-## API 约定
-
-### 统一包络（仅 HTTP）
-
-所有 HTTP 业务接口（含鉴权失败、参数错误、404/405）均走 `{ code, message, data }` 包络；成功与业务失败 HTTP 状态多为 `200`，以包络里的 `code` 为准（路由不存在/方法不允许仍为 404/405 状态码 + 同结构 JSON）。
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `code` | int | `0` 成功；`400` 参数错误；`401` 未授权；`404` 任务/路由不存在；`-1` 未映射内部错误等 |
-| `message` | string | 提示文案 |
-| `data` | object \| null | 成功时的业务体；失败时通常省略 |
-
-gRPC **无**该包络，直接返回 protobuf；错误用 gRPC status。
-
-### 接口一览
-
-| 协议 | 方法 | 路径 / RPC | 鉴权 | 说明 |
-| --- | --- | --- | --- | --- |
-| HTTP | GET | `/api/v1/health` | 否 | 健康与已注册语言 |
-| HTTP | POST | `/api/v1/compare` | Auth 开启时 | 同步比对（摘要） |
-| HTTP | POST | `/api/v1/jobs` | Auth 开启时 | 异步提交（`submissions` 或 `source_dir`） |
-| HTTP | POST | `/api/v1/jobs/upload` | Auth 开启时 | multipart 压缩包 |
-| HTTP | GET | `/api/v1/jobs/:id` | Auth 开启时 | 查询任务（进度 + 摘要） |
-| HTTP | GET | `/api/v1/results/:run_id` | Auth 开启时 | 下载 `pairs`/`manifest`/`parse_errors` |
-| gRPC | — | `Health` / `Compare` / `Submit` / `GetJob` / `GetResult` | 同左 | 摘要 + 流式明细 |
-
-字段以 [`desc/similarity.api`](desc/similarity.api) / [`pb/similarity.proto`](pb/similarity.proto) 为准。明细只在落盘文件中。
-
-### 配置要点（`etc/similarity.yaml`）
+## 配置要点（`etc/similarity.yaml`）
 
 | 段 | 说明 |
 | --- | --- |
-| `Http` / `Grpc` | 协议开关与端口 |
-| `Compare.*` | 仅服务端配额（引擎默认在代码，见上表「逐任务参数」） |
-| `Compare.SubmissionRoot` / `OutputRoot` | `source_dir` 根；结果落盘根（空则 `outputs`） |
-| `Compare.MaxArchiveBytes` / `MaxSubmissions` | 压缩包与提交规模上限 |
-| `Compare.MaxInFlightJobs` / `TaskTTLSeconds` | 在途任务上限（超限业务码 429）；任务与结果目录 TTL（默认 `604800`=7d） |
-| `Auth` | 鉴权开关与 `AccessKeys`；亦可环境变量 `SIMILARITY_ACCESS_KEYS` |
-| `Callbacks[]` | 出站目标：`Name`/`URL`/`AccessKeyId`/`SignSecret`/`TimeoutMs`/`MaxRetries`/`RetryBackoffMs`/`AllowPrivateIP`；URL 非空须配 `SignSecret` |
+| `Http` / `Grpc` | 仅 health 的协议开关与端口 |
+| `Compare.*` | 服务端配额（`MaxSourceBytes` / `MaxSubmissions` / `MaxFilesPerSubmission` / `OutputRoot` / `TaskTTLSeconds`） |
+| `EtcdRegistry` | `Endpoints` / `Prefix`（默认 `/light-similarity/nodes`）/ `NodeID` / `AdvertiseHTTP|GRPC` / `LeaseTTLSeconds` |
+| `Nats` | `Url` / `SubmitStream` / `ResultStream` / `SubmitSubject` / `ResultSubject` / `Durable` / `Concurrency` / `AckWaitSeconds` / `MaxDeliver` |
+
+> etcd 与 NATS 为必须接入项，启动时校验；`Nats.Concurrency` 为 0 时取 `compare.DefaultMaxConcurrent`（8）作为 `MaxAckPending`。
 
 ## Docker
 
@@ -289,25 +189,27 @@ gRPC **无**该包络，直接返回 protobuf；错误用 gRPC status。
 ```bash
 IMG=registry.cn-beijing.aliyuncs.com/jiangbytecr/light-similarity:latest
 docker pull "$IMG"
-docker run --rm -p 8890:8890 -p 8891:8891 "$IMG"
+docker run --rm -p 8890:8890 -p 8891:8891 \
+  -e SIMILARITY_NATS_URL=nats://host:4222 \
+  -e SIMILARITY_ETCD_ENDPOINTS=host:2379 \
+  "$IMG"
 curl -s localhost:8890/api/v1/health
 ```
 
 | 端口 | 用途 |
 | --- | --- |
-| `8890` | HTTP `/api/v1/*` |
-| `8891` | gRPC `similarity.Similarity` |
+| `8890` | HTTP health |
+| `8891` | gRPC health |
+
+NATS 与 etcd 为外部依赖，需通过配置或环境变量注入。
 
 ### 自行构建 / 推送
 
 ```bash
 make docker-build
-# 推送（需先 docker login registry.cn-beijing.aliyuncs.com）
-make docker-push
-
-# 指定版本
-make docker-build IMAGE_TAG=v0.1.0
-make docker-push IMAGE_TAG=v0.1.0
+make docker-push                 # 需先 docker login registry.cn-beijing.aliyuncs.com
+make docker-build IMAGE_TAG=v0.2.0
+make docker-push  IMAGE_TAG=v0.2.0
 ```
 
 ## 算法与论文
@@ -365,7 +267,7 @@ Size filter（两侧指纹长度 `|A|`、`|B|`）：
 | Type-3 | 有限增删语句 | 目标：中高相似可检出 |
 | Type-4 | 同语义不同写法 | **非目标**（无语义 / LLM）；测试仅观测 |
 
-样例：`test/testdata/clones/` · 矩阵 / e2e：`test/integration/clone_types_test.go`、`e2e_accuracy_test.go`、`e2e_http_test.go`。
+样例：`test/testdata/clones/` · 矩阵 / 准确率：`test/integration/clone_types_test.go`、`e2e_accuracy_test.go`；NATS 端到端：`test/e2e/task_test.go`。
 
 ## 评测报告
 
@@ -374,6 +276,7 @@ Size filter（两侧指纹长度 `|A|`、`|B|`）：
 ```bash
 go test ./test/integration/ -v -count=1
 go test ./test/integration/ -run TestE2ELargeScaleSpeed -count=1 -timeout 30m -v
+go test ./test/e2e/ -v -count=1            # NATS/etcd 端到端（自动拉起服务）
 ```
 
 环境（本机实测）：Linux · Go 1.27 · 12th Gen Intel Core i5-1240P（16 逻辑核）。
@@ -388,7 +291,7 @@ go test ./test/integration/ -run TestE2ELargeScaleSpeed -count=1 -timeout 30m -v
 | Type-4 | 0.30 | 0.25 | 0.54 | — | 观测（非目标） |
 | 无关对（vs Type-2 orig） | 0.00 | 0.00 | 0.19 | — | 均应 < 0.85 |
 
-同批 Java 排序：`type1 (1.00) ≥ type2 (1.00) ≥ type3 (0.84) > unrelated (0.00)`。`omit_matches=false` 时 pairs.jsonl 含带文件地址的 tiles；五语言 smoke 通过。HTTP：`health → compare → results → jobs → upload → 回调` 全链路通过。
+同批 Java 排序：`type1 (1.00) ≥ type2 (1.00) ≥ type3 (0.84) > unrelated (0.00)`。`omit_matches=false` 时 pairs.jsonl 含带文件地址的 tiles；五语言 smoke 通过。NATS 端到端：`submit → 引擎 → result`（done/failed/bad-message）与 etcd 注册全链路通过。
 
 参数敏感（Type-3 Go）：
 
@@ -423,7 +326,6 @@ go test ./test/integration/ -run TestE2ELargeScaleSpeed -count=1 -timeout 30m -v
 复现用例：[`test/integration/e2e_scale_bench_test.go`](test/integration/e2e_scale_bench_test.go)。生产可用 `workers` / `tokenize_workers` / `MaxCandidatePairs` 在召回与时延间折中。
 
 ## 语言扩展
-
 
 ```bash
 ./grammars/generate.sh all   # 或 java | python3 | golang | c | cpp14

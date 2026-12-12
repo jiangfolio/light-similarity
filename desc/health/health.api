@@ -1,0 +1,18 @@
+syntax = "v1"
+
+type HealthReq {
+}
+
+type HealthResp {
+	Status    string   `json:"status"`
+	Languages []string `json:"languages"`
+}
+
+@server (
+	prefix: /api/v1
+	group:  health
+)
+service similarity-api {
+	@handler Health
+	get /health (HealthReq) returns (HealthResp)
+}

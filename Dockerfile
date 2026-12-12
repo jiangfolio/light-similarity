@@ -1,4 +1,4 @@
-# 多阶段构建 light-similarity（HTTP + gRPC）；默认国内 Go 代理
+# 多阶段构建 light-similarity（NATS worker + health）；默认国内 Go 代理
 FROM golang:latest AS build
 ARG GOPROXY=https://goproxy.cn,direct
 WORKDIR /src
@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 go build -o /out/light-similarity .
 
 FROM debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive
-# 优先阿里云 Debian 源；仅需 CA（出站回调 HTTPS）
+# 优先阿里云 Debian 源；仅需 CA（etcd / 外部 HTTPS）
 RUN set -eux; \
     if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
       sed -i 's|deb.debian.org|mirrors.aliyun.com|g; s|security.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources; \
